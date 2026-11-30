@@ -4,11 +4,16 @@
   "description": "SkillBridge backend (Node.js, Express, MongoDB, Mongoose)",
   "main": "server.js",
   "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
     "seed:skills": "node scripts/seedSkills.js",
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {
+    "cors": "^2.8.5",
     "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.9.5"
   },
   "devDependencies": {
