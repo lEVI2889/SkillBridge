@@ -104,6 +104,10 @@ frontend/
 | GET | `/api/auth/dev-personas` | Dev only (404 in prod) | — | `{ personas }` |
 | POST | `/api/auth/dev-login` | Dev only (404 in prod) | `{ personaId }` | `{ token, user }` |
 
+### Validation Rules
+- **Salary (`salaryMin`, `salaryMax`):** Accepts only finite non-negative numbers or non-blank numeric strings (including `0`). Rejects `null`, booleans, blank strings, arrays, objects, `NaN`, and `Infinity`. Enforces `salaryMax >= salaryMin` on both create and single-bound partial `PATCH` updates.
+- **Skill overlap:** `requiredSkills` takes precedence over `niceToHaveSkills`. On both create and partial `PATCH` updates (including when `requiredSkills` is omitted), any skill present in the effective `requiredSkills` list is stripped from `niceToHaveSkills`.
+
 ---
 
 ## 5. Auth & Role Conventions

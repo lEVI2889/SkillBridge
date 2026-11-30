@@ -242,6 +242,74 @@ describe('Recruiter Job Posts API', () => {
     assert.equal(deleteOther.status, 403);
   });
 
+  it('rejects non-numeric and blank-coerced salary inputs while allowing valid zero', async () => {
+    const invalidValues = [null, true, false, '', '   ', [], [50000], {}];
+
+    for (const badVal of invalidValues) {
+      const res = await api('/api/jobs', {
+        method: 'POST',
+        token: recruiter1Token,
+        body: {
+          title: 'Salary Type Check',
+          description: 'Testing strict salary validation.',
+          salaryMin: badVal,
+          salaryMax: 50000,
+          location: 'Dhaka',
+          jobType: 'internship',
+          deadline: futureDateISO(10),
+          requiredSkills: [seededSkillIds[0]],
+        },
+      });
+      assert.equal(res.status, 400, `Expected 400 for salaryMin=${JSON.stringify(badVal)}`);
+      assert.ok(res.data.errors.salaryMin);
+    }
+
+    const zeroSalaryRes = await api('/api/jobs', {
+      method: 'POST',
+      token: recruiter1Token,
+      body: {
+        title: 'Unpaid Research Intern',
+        description: 'Zero salary should be accepted.',
+        salaryMin: 0,
+        salaryMax: 0,
+        location: 'Remote',
+        jobType: 'internship',
+        deadline: futureDateISO(10),
+        requiredSkills: [seededSkillIds[0]],
+      },
+    });
+    assert.equal(zeroSalaryRes.status, 201);
+    assert.equal(zeroSalaryRes.data.job.salaryMin, 0);
+    assert.equal(zeroSalaryRes.data.job.salaryMax, 0);
+
+    await api(`/api/jobs/${zeroSalaryRes.data.job._id}`, {
+      method: 'DELETE',
+      token: recruiter1Token,
+    });
+  });
+
+  it('enforces salary order and required-skill precedence on partial PATCH', async () => {
+    const badOrderPatch = await api(`/api/jobs/${createdJobId}`, {
+      method: 'PATCH',
+      token: recruiter1Token,
+      body: { salaryMin: 120000 },
+    });
+    assert.equal(badOrderPatch.status, 400);
+    assert.ok(badOrderPatch.data.errors.salaryMax);
+
+    const overlapPatch = await api(`/api/jobs/${createdJobId}`, {
+      method: 'PATCH',
+      token: recruiter1Token,
+      body: {
+        niceToHaveSkills: [seededSkillIds[0], seededSkillIds[3]],
+      },
+    });
+    assert.equal(overlapPatch.status, 200);
+    const niceIds = overlapPatch.data.job.niceToHaveSkills.map((s) => String(s._id));
+    assert.equal(niceIds.includes(seededSkillIds[0]), false);
+    assert.equal(niceIds.includes(seededSkillIds[3]), true);
+  });
+
   it('allows the owning recruiter to delete their post', async () => {
     const delRes = await api(`/api/jobs/${createdJobId}`, {
       method: 'DELETE',

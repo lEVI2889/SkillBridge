@@ -14,6 +14,23 @@ function dedupeIds(arr) {
 }
 
 /**
+ * Strictly parse a non-negative finite number from a number or non-blank numeric string.
+ * Rejects null, booleans, blank strings, arrays, objects, NaN, and Infinity.
+ */
+function parseStrictNonNegativeNumber(raw) {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) && raw >= 0 ? raw : null;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  }
+  return null;
+}
+
+/**
  * Validate job post payload and verify all referenced skill IDs exist in the shared Skill collection.
  * Returns { errors, sanitized } where errors is an object keyed by field name.
  */
@@ -64,11 +81,9 @@ async function validateJobPayload(body, { isCreate = true } = {}) {
   }
 
   if (isCreate || body.salaryMin !== undefined || body.salaryMax !== undefined) {
-    const minVal = body.salaryMin !== undefined ? Number(body.salaryMin) : undefined;
-    const maxVal = body.salaryMax !== undefined ? Number(body.salaryMax) : undefined;
-
     if (body.salaryMin !== undefined) {
-      if (!Number.isFinite(minVal) || minVal < 0) {
+      const minVal = parseStrictNonNegativeNumber(body.salaryMin);
+      if (minVal === null) {
         errors.salaryMin = 'Minimum salary (BDT) must be a non-negative number.';
       } else {
         sanitized.salaryMin = minVal;
@@ -78,7 +93,8 @@ async function validateJobPayload(body, { isCreate = true } = {}) {
     }
 
     if (body.salaryMax !== undefined) {
-      if (!Number.isFinite(maxVal) || maxVal < 0) {
+      const maxVal = parseStrictNonNegativeNumber(body.salaryMax);
+      if (maxVal === null) {
         errors.salaryMax = 'Maximum salary (BDT) must be a non-negative number.';
       } else {
         sanitized.salaryMax = maxVal;
@@ -270,10 +286,10 @@ async function updateJob(req, res, next) {
     }
 
     Object.assign(job, sanitized);
-    if (sanitized.requiredSkills) {
-      const reqSet = new Set(sanitized.requiredSkills.map(String));
-      job.niceToHaveSkills = (job.niceToHaveSkills || []).filter((id) => !reqSet.has(String(id)));
-    }
+    const effectiveReqSet = new Set((job.requiredSkills || []).map(String));
+    job.niceToHaveSkills = (job.niceToHaveSkills || []).filter(
+      (id) => !effectiveReqSet.has(String(id))
+    );
 
     await job.save();
 
