@@ -1,0 +1,204 @@
+{
+  "threads": [
+    {
+      "_id": "660000000000000000001001",
+      "title": "How should we structure Express routes for modular team projects?",
+      "body": "Our team has 4 members working on different modules. Should we put every route in one index.js file or split them into separate feature routers?",
+      "category": "course",
+      "courseId": "660000000000000000000201",
+      "skillId": null,
+      "skillTags": [
+        "660000000000000000000303",
+        "660000000000000000000306"
+      ],
+      "authorId": "660000000000000000000101",
+      "acceptedReplyId": "660000000000000000002002",
+      "upvoteCount": 2,
+      "replyCount": 2,
+      "isEdited": false,
+      "createdAt": "2026-11-28T09:30:00.000Z",
+      "updatedAt": "2026-11-28T09:30:00.000Z"
+    },
+    {
+      "_id": "660000000000000000001002",
+      "title": "Best way to sync React filters with URL query parameters?",
+      "body": "I want users to share filtered discussion links like /discussions?category=skill&skillId=123. Is useSearchParams from react-router-dom enough?",
+      "category": "skill",
+      "courseId": null,
+      "skillId": "660000000000000000000302",
+      "skillTags": [
+        "660000000000000000000301",
+        "660000000000000000000302"
+      ],
+      "authorId": "660000000000000000000102",
+      "acceptedReplyId": null,
+      "upvoteCount": 1,
+      "replyCount": 1,
+      "isEdited": false,
+      "createdAt": "2026-11-29T14:15:00.000Z",
+      "updatedAt": "2026-11-29T14:15:00.000Z"
+    },
+    {
+      "_id": "660000000000000000001003",
+      "title": "Welcome to the General Discussion Board!",
+      "body": "Introduce yourself, share study resources, or ask general questions about the platform here.",
+      "category": "general",
+      "courseId": null,
+      "skillId": null,
+      "skillTags": [
+        "660000000000000000000305"
+      ],
+      "authorId": "660000000000000000000103",
+      "acceptedReplyId": null,
+      "upvoteCount": 1,
+      "replyCount": 0,
+      "isEdited": false,
+      "createdAt": "2026-11-30T08:00:00.000Z",
+      "updatedAt": "2026-11-30T08:00:00.000Z"
+    },
+    {
+      "_id": "3ebe7bff8754a88dd9b22119",
+      "title": "Test Purpose",
+      "body": "It's working",
+      "category": "course",
+      "courseId": "660000000000000000000201",
+      "skillId": null,
+      "skillTags": [
+        "660000000000000000000304",
+        "660000000000000000000303",
+        "660000000000000000000306"
+      ],
+      "authorId": "660000000000000000000101",
+      "acceptedReplyId": "b25a34aa889617643969c143",
+      "upvoteCount": 1,
+      "replyCount": 3,
+      "isEdited": false,
+      "createdAt": "2026-12-01T17:28:33.541Z",
+      "updatedAt": "2026-12-01T17:28:33.541Z"
+    }
+  ],
+  "replies": [
+    {
+      "_id": "660000000000000000002001",
+      "threadId": "660000000000000000001001",
+      "authorId": "660000000000000000000102",
+      "body": "We tried putting everything in one file last semester and got constant git merge conflicts. Definitely split by feature!",
+      "upvoteCount": 1,
+      "isEdited": false,
+      "createdAt": "2026-11-28T10:00:00.000Z",
+      "updatedAt": "2026-11-28T10:00:00.000Z"
+    },
+    {
+      "_id": "660000000000000000002002",
+      "threadId": "660000000000000000001001",
+      "authorId": "660000000000000000000103",
+      "body": "Create one express.Router() per module (for example, modules/discussions/routes/discussion.routes.js) and mount it with a single line in index.js: app.use('/api/discussions', discussionRoutes). That keeps merge conflicts near zero.",
+      "upvoteCount": 2,
+      "isEdited": false,
+      "createdAt": "2026-11-28T11:20:00.000Z",
+      "updatedAt": "2026-11-28T11:20:00.000Z"
+    },
+    {
+      "_id": "660000000000000000002003",
+      "threadId": "660000000000000000001002",
+      "authorId": "660000000000000000000103",
+      "body": "Yes! useSearchParams() is the cleanest approach. Read the initial filters from the URL on mount and update them with setSearchParams(next, { replace: true }) so browser back/forward stays clean.",
+      "upvoteCount": 1,
+      "isEdited": false,
+      "createdAt": "2026-11-29T16:00:00.000Z",
+      "updatedAt": "2026-11-29T16:00:00.000Z"
+    },
+    {
+      "_id": "2457a6de0d6e8f257cf11aeb",
+      "threadId": "3ebe7bff8754a88dd9b22119",
+      "authorId": "660000000000000000000101",
+      "body": "Yes it seems to be working fine!",
+      "upvoteCount": 0,
+      "isEdited": false,
+      "createdAt": "2026-12-01T17:29:01.347Z",
+      "updatedAt": "2026-12-01T17:29:01.347Z"
+    },
+    {
+      "_id": "99a2072f9622bdf77cd3d2e3",
+      "threadId": "3ebe7bff8754a88dd9b22119",
+      "authorId": "660000000000000000000102",
+      "body": "Yes, working.",
+      "upvoteCount": 0,
+      "isEdited": false,
+      "createdAt": "2026-12-01T17:29:24.612Z",
+      "updatedAt": "2026-12-01T17:29:24.612Z"
+    },
+    {
+      "_id": "b25a34aa889617643969c143",
+      "threadId": "3ebe7bff8754a88dd9b22119",
+      "authorId": "660000000000000000000103",
+      "body": "OK!",
+      "upvoteCount": 1,
+      "isEdited": false,
+      "createdAt": "2026-12-01T17:29:47.625Z",
+      "updatedAt": "2026-12-01T17:29:47.625Z"
+    }
+  ],
+  "votes": [
+    {
+      "_id": "660000000000000000003001",
+      "userId": "660000000000000000000102",
+      "targetType": "thread",
+      "targetId": "660000000000000000001001"
+    },
+    {
+      "_id": "660000000000000000003002",
+      "userId": "660000000000000000000103",
+      "targetType": "thread",
+      "targetId": "660000000000000000001001"
+    },
+    {
+      "_id": "660000000000000000003003",
+      "userId": "660000000000000000000101",
+      "targetType": "reply",
+      "targetId": "660000000000000000002002"
+    },
+    {
+      "_id": "660000000000000000003004",
+      "userId": "660000000000000000000102",
+      "targetType": "reply",
+      "targetId": "660000000000000000002002"
+    },
+    {
+      "_id": "660000000000000000003005",
+      "userId": "660000000000000000000101",
+      "targetType": "reply",
+      "targetId": "660000000000000000002001"
+    },
+    {
+      "_id": "660000000000000000003006",
+      "userId": "660000000000000000000101",
+      "targetType": "thread",
+      "targetId": "660000000000000000001002"
+    },
+    {
+      "_id": "660000000000000000003007",
+      "userId": "660000000000000000000102",
+      "targetType": "reply",
+      "targetId": "660000000000000000002003"
+    },
+    {
+      "_id": "e588de410d86cbd0c0b12a32",
+      "userId": "660000000000000000000101",
+      "targetType": "thread",
+      "targetId": "660000000000000000001003"
+    },
+    {
+      "_id": "2a27d66eef6e88b570cf0728",
+      "userId": "660000000000000000000101",
+      "targetType": "thread",
+      "targetId": "3ebe7bff8754a88dd9b22119"
+    },
+    {
+      "_id": "b667b5773dd36d16467e83da",
+      "userId": "660000000000000000000101",
+      "targetType": "reply",
+      "targetId": "b25a34aa889617643969c143"
+    }
+  ]
+}
