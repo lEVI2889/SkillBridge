@@ -14,6 +14,10 @@ frontend/.env
 frontend/.env.*
 !frontend/.env.example
 
+# Uploaded user CV files
+backend/uploads/*
+!backend/uploads/.gitkeep
+
 # Build outputs
 dist/
 build/
@@ -23,9 +27,16 @@ frontend/dist/
 *.log
 .DS_Store
 **/.DS_Store
+Thumbs.db
 
-# Local non-project / scratch folders (preserved on disk, untracked in git)
+# Local non-project / coursework / scratch files (preserved on disk, untracked in git)
 uuh/
 orchestrator/
 *.docx
 .gsd/
+Project details/
+MODULE_1_GUIDE.md
+run_server.bat
+start_skillbridge.bat
+SkillBridge_Postman_Collection.json
+backend/server_assignment03_backup.js

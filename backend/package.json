@@ -1,17 +1,27 @@
 {
   "name": "skillbridge-backend",
   "version": "1.0.0",
-  "description": "SkillBridge backend (Node.js, Express, MongoDB, Mongoose)",
+  "description": "SkillBridge Backend — CSE471 Lab Project (Naim Ahmed Rafi, 23201163)",
   "main": "server.js",
   "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js",
     "seed:skills": "node scripts/seedSkills.js",
     "test": "node --test tests/*.test.js"
   },
+  "keywords": ["skillbridge", "cse471"],
+  "author": "Naim Ahmed Rafi (23201163)",
+  "license": "ISC",
   "dependencies": {
-    "dotenv": "^16.4.7",
-    "mongoose": "^8.9.5"
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.0",
+    "mammoth": "^1.8.0",
+    "mongoose": "^8.7.0",
+    "multer": "^1.4.5-lts.1",
+    "pdf-parse": "^1.1.1"
   },
   "devDependencies": {
-    "mongodb-memory-server": "^10.1.4"
+    "nodemon": "^3.1.7"
   }
 }
