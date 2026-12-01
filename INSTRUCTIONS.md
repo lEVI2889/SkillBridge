@@ -1,94 +1,107 @@
-# INSTRUCTIONS.md — Shared Skills Schema by Abu Musa Rohan (Member-2)
+# INSTRUCTIONS.md — CV Upload, Text Extraction & Skill Tag Manager by Naim Ahmed Rafi (Member-1)
 
-> This file is written by the author of this branch for the AI orchestrator and teammates.
-> Do NOT deviate from the patterns described here when building dependent features.
+> Written for teammates and integration on `lEVI2889/SkillBridge`.
 
 ---
 
 ## 1. What This Branch Implements
 
-**Module:** Pre-Module Prerequisite
-**Member:** Member-2 — Abu Musa Rohan
-**Feature:** Shared `Skill` Mongoose Model & Repeatable Seed
-**Branch:** `shared/skills-schema`
+**Module:** M1
+**Member:** Member-1 — Naim Ahmed Rafi (`23201163`)
+**Feature:** CV Upload, PDF/DOCX Text Extraction, Version Management & Skill Tag Manager
+**Branch:** `feature/m1-cv-manager` (branched from `shared/skills-schema`)
 
-Defines the single shared Mongoose `Skill` model at `backend/models/Skill.js` and provides an idempotent seed script (`backend/scripts/seedSkills.js`) that populates a starting catalog of 24 technical and career skills without duplicating records or removing existing skills.
+Implements the Express API and React + TailwindCSS UI allowing learners to:
+- Upload CV files as `.pdf` or `.docx` (max 5MB) via Multer
+- Automatically extract text (`pdf-parse` for PDF, `mammoth` for DOCX) and persist in MongoDB
+- View all CV versions, rename, replace file (increments version & removes old file), and delete
+- Set one CV version as Active (`isActive: true`)
+- Choose or enter a Target Job Role
+- Add, edit (name & proficiency level), and remove skill tags on each CV
 
 ---
 
 ## 2. Files Created / Modified
 
-- `backend/package.json` — Backend dependencies (`mongoose`, `dotenv`) and scripts (`seed:skills`, `test`).
-- `backend/.env.example` — Documents `MONGODB_URI` and local-only `USE_IN_MEMORY_DB` environment variables.
-- `backend/config/db.js` — MongoDB connection helper (`connectDB`, `disconnectDB`) with local in-memory fallback when `USE_IN_MEMORY_DB=true`.
-- `backend/models/Skill.js` — Single shared Mongoose `Skill` model and `normalizeSkillSlug` helper.
-- `backend/scripts/seedSkills.js` — Idempotent skill catalog seed script (`npm run seed:skills`).
-- `backend/tests/skill.test.js` — Verification tests for seed idempotency, uniqueness, and slug generation.
-- `.gitignore` — Ignores `node_modules/`, `.env`, build outputs, and local non-project files.
+```text
+backend/
+  server.js                     ← Express app wiring (/api/cv, /uploads static, error handler)
+  package.json                  ← Added express, cors, multer, pdf-parse, mammoth, nodemon
+  .env.example                  ← Preserved from shared/skills-schema (add PORT=1163 in .env)
+  config/db.js                  ← Preserved { connectDB, disconnectDB } from shared/skills-schema
+  models/
+    Skill.js                    ← Preserved from shared/skills-schema
+    CV.js                       ← CV Mongoose model (collection: 'cvs') with embedded skills array
+  middleware/
+    upload.js                   ← Multer disk storage, 5MB limit & .pdf/.docx filter
+  controllers/
+    cvController.js             ← PDF/DOCX extraction + 11 CRUD handlers
+  routes/
+    cvRoutes.js                 ← /api/cv REST endpoints
+  uploads/.gitkeep              ← Ensures uploads folder exists on fresh clone
+frontend/
+  package.json                  ← React 18, react-router-dom, axios, react-icons, TailwindCSS v3, Vite 5
+  vite.config.js                ← Vite dev server (port 5173) + /api proxy to localhost:1163
+  tailwind.config.js            ← SkillBridge colors (primary Indigo, emerald, amber)
+  postcss.config.js
+  index.html
+  public/vite.svg
+  src/
+    App.jsx                     ← Router & top navigation
+    index.css                   ← TailwindCSS entrypoint
+    main.jsx                    ← React root mount
+    pages/CVManager.jsx         ← Main CV & Skill Manager dashboard
+    components/CVUpload.jsx     ← Drag-and-drop FormData uploader
+    components/CVList.jsx       ← Version list, rename, replace, active toggle, delete
+    components/CVDetail.jsx     ← Target job role picker, extracted text viewer, open original file
+    components/SkillTagManager.jsx ← Skill tag CRUD (add, quick-add, inline edit, delete)
+```
 
 ---
 
-## 3. Mongoose Models
+## 3. Mongoose Model (`backend/models/CV.js`)
 
 ```js
-// Skill  (backend/models/Skill.js)
-// MongoDB collection: 'skills'
+// CV (collection: 'cvs')
 {
-  name: { type: String, required: true, trim: true, maxlength: 80 },
-  slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
-  normalizedName: { type: String, required: true, unique: true, lowercase: true, trim: true },
-  category: { type: String, required: true, trim: true, default: 'General' },
-  aliases: { type: [String], default: [] },
-  description: { type: String, trim: true, default: '', maxlength: 500 },
-  createdAt: Date, // via timestamps: true
-  updatedAt: Date, // via timestamps: true
+  userId: String,            // Currently defaults to 'user_naim' until auth integration
+  fileName: String,
+  originalName: String,
+  filePath: String,
+  storedFileName: String,
+  fileType: 'pdf' | 'docx',
+  fileSize: Number,
+  extractedText: String,
+  isActive: Boolean,
+  targetRole: String,
+  skills: [{ name: String, level: 'Beginner' | 'Intermediate' | 'Advanced' }],
+  version: Number,
+  createdAt: Date,
+  updatedAt: Date,
 }
 ```
 
-### Uniqueness & Normalization Rules
-- A `pre('validate')` hook trims `name`, sets `normalizedName = name.trim().toLowerCase()`, and sets `slug` via `normalizeSkillSlug(slug || name)`.
-- Both `slug` and `normalizedName` have unique indexes (`unique: true`), preventing case-insensitive duplicates (e.g., `"React"` and `"react"` collide on `normalizedName`).
-- `normalizeSkillSlug` preserves `+` as `-plus` (`C++` -> `c-plus-plus`) and `#` as `-sharp` (`C#` -> `c-sharp`).
+---
 
-### Export Path
-```js
-const Skill = require('../models/Skill'); // from backend/models/Skill.js
-```
+## 4. API Endpoints (`/api/cv`)
+
+- `POST /api/cv/upload` — Upload PDF/DOCX (`cvFile` multipart field) & extract text
+- `GET /api/cv` — List all CVs for user (sorted by `updatedAt` desc, omits `extractedText`)
+- `GET /api/cv/:id` — Get full CV details including `extractedText`
+- `PUT /api/cv/:id/rename` — Rename CV (`{ fileName }`)
+- `PUT /api/cv/:id/replace` — Replace CV file (`cvFile`), re-extract text & increment `version`
+- `DELETE /api/cv/:id` — Delete CV & disk file; promotes newest remaining CV if active
+- `PUT /api/cv/:id/set-active` — Marks chosen CV active and deactivates others
+- `PUT /api/cv/:id/target-role` — Set target job role (`{ targetRole }`)
+- `POST /api/cv/:id/skills` — Add skill (`{ name, level }`)
+- `PUT /api/cv/:id/skills/:skillId` — Edit skill (`{ name, level }`)
+- `DELETE /api/cv/:id/skills/:skillId` — Remove skill
 
 ---
 
-## 4. Seed Command
+## 5. Running Locally
 
-From `backend/`:
-```bash
-npm run seed:skills
-```
-Or with an isolated local in-memory database (when no `mongod` is running locally):
-```bash
-USE_IN_MEMORY_DB=true npm run seed:skills
-```
-
-### Idempotency Behavior
-- Uses `Skill.updateOne({ $or: [{ normalizedName }, { slug }] }, { $setOnInsert: ... }, { upsert: true })` for each item in `STARTING_SKILLS`.
-- Safe to run multiple times: never duplicates skills, never overwrites existing fields, and never deletes custom skills added by users or other features.
-
----
-
-## 5. How Downstream Features Reference `Skill`
-
-All downstream features (Job Posts, CV Upload, Course Creation, Forum, Adzuna Auto-Tagging, Job–Skill Match %, Skill Gap Analysis) MUST import `Skill` from `backend/models/Skill.js` and reference skills by `ObjectId`:
-
-```js
-requiredSkills: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Skill' }]
-```
-
-Do NOT redefine a `Skill` model in another file.
-
----
-
-## 6. Naming & Environment Conventions
-
-- **Collection name:** `skills`
-- **Environment variables:**
-  - `MONGODB_URI` — MongoDB connection URI (required in production)
-  - `USE_IN_MEMORY_DB` — Optional local dev/test flag (`true` / `false`)
+1. Copy `backend/.env.example` to `backend/.env` and set `MONGODB_URI` and `PORT=1163`.
+2. Backend: `cd backend && npm install && npm run dev`
+3. Frontend: `cd frontend && npm install && npm run dev`
+4. Open `http://localhost:5173`.
