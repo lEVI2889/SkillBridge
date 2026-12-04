@@ -1,13 +1,150 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { api, clearStoredAuth, getStoredAuth, setStoredAuth } from './api/client';
+import { HomepageNavbar, WorkspaceNavbar } from './components/Navbar';
+import { RoleSwitcherModal } from './components/RoleSwitcherModal';
+import HomepagePage from './pages/HomepagePage';
 import RecruiterJobsPage from './pages/RecruiterJobsPage';
+import PendingModulePage from './pages/PendingModulePage';
+
+function AppShell() {
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const [isDark, setIsDark] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(false);
+  const [isRoleModalOpen, setIsRoleModalOpen] = useState(false);
+  const [auth, setAuth] = useState(() => getStoredAuth());
+  const [devPersonas, setDevPersonas] = useState([]);
+  const [devAuthError, setDevAuthError] = useState('');
+  const [signingIn, setSigningIn] = useState(false);
+
+  const isHome = location.pathname === '/';
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+  }, [isDark]);
+
+  useEffect(() => {
+    document.body.classList.toggle('reduce-motion', reduceMotion);
+  }, [reduceMotion]);
+
+  useEffect(() => {
+    api
+      .getDevPersonas()
+      .then((res) => setDevPersonas(res.personas || []))
+      .catch(() => setDevPersonas([]));
+  }, []);
+
+  async function handleSelectPersona(personaId) {
+    setSigningIn(true);
+    setDevAuthError('');
+    try {
+      const res = await api.devLogin(personaId);
+      setStoredAuth(res.token, res.user);
+      setAuth({ token: res.token, user: res.user });
+      setIsRoleModalOpen(false);
+      if (isHome && res.user.role === 'recruiter') {
+        navigate('/recruiter/jobs');
+      }
+      return res.user;
+    } catch (err) {
+      setDevAuthError(err.message || 'Sign-in failed.');
+      throw err;
+    } finally {
+      setSigningIn(false);
+    }
+  }
+
+  function handleSignOut() {
+    clearStoredAuth();
+    setAuth({ token: '', user: null });
+    setIsRoleModalOpen(false);
+  }
+
+  function handleJumpToSection(sectionId) {
+    if (!isHome) {
+      navigate('/');
+      setTimeout(() => {
+        document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
+      }, 60);
+      return;
+    }
+    if (sectionId === 'top') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
+  }
+
+  return (
+    <div className="min-h-screen bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-body transition-colors duration-theme-switch">
+      {isHome ? (
+        <HomepageNavbar
+          isDark={isDark}
+          onToggleTheme={() => setIsDark((prev) => !prev)}
+          reduceMotion={reduceMotion}
+          onToggleMotion={() => setReduceMotion((prev) => !prev)}
+          authUser={auth.user}
+          onOpenRoleModal={() => setIsRoleModalOpen(true)}
+          onJumpToSection={handleJumpToSection}
+        />
+      ) : (
+        <WorkspaceNavbar
+          isDark={isDark}
+          onToggleTheme={() => setIsDark((prev) => !prev)}
+          authUser={auth.user}
+          devPersonas={devPersonas}
+          onSelectPersona={handleSelectPersona}
+          onSignOut={handleSignOut}
+        />
+      )}
+
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <HomepagePage
+              onOpenRoleModal={() => setIsRoleModalOpen(true)}
+              onJumpToSection={handleJumpToSection}
+            />
+          }
+        />
+        <Route
+          path="/recruiter/jobs"
+          element={
+            <RecruiterJobsPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
+        <Route path="/cv" element={<PendingModulePage moduleKey="cv" />} />
+        <Route path="/courses" element={<PendingModulePage moduleKey="courses" />} />
+        <Route path="/forum" element={<PendingModulePage moduleKey="forum" />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+
+      <RoleSwitcherModal
+        isOpen={isRoleModalOpen}
+        authUser={auth.user}
+        devPersonas={devPersonas}
+        devAuthError={devAuthError}
+        signingIn={signingIn}
+        onClose={() => setIsRoleModalOpen(false)}
+        onSelectPersona={handleSelectPersona}
+        onSignOut={handleSignOut}
+      />
+    </div>
+  );
+}
 
 export default function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/recruiter/jobs" element={<RecruiterJobsPage />} />
-        <Route path="*" element={<Navigate to="/recruiter/jobs" replace />} />
-      </Routes>
+      <AppShell />
     </BrowserRouter>
   );
 }

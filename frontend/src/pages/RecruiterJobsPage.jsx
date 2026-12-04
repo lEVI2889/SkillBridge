@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api, clearStoredAuth, getStoredAuth, setStoredAuth } from '../api/client';
+import { LogOut, ShieldAlert } from 'lucide-react';
+import { api } from '../api/client';
 import JobPostForm from '../components/JobPostForm';
 
 function formatBDT(amount) {
@@ -8,22 +9,26 @@ function formatBDT(amount) {
 
 function formatDate(iso) {
   if (!iso) return '—';
-  return new Date(iso).toLocaleDateString('en-GB', {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('en-GB', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
   });
 }
 
-export default function RecruiterJobsPage() {
-  const [auth, setAuth] = useState(() => getStoredAuth());
-  const [devPersonas, setDevPersonas] = useState([]);
+export default function RecruiterJobsPage({
+  auth,
+  devPersonas,
+  onSelectPersona,
+  onSignOut,
+}) {
   const [skills, setSkills] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [statusFilter, setStatusFilter] = useState('all');
-  const [showCreateForm, setShowCreateForm] = useState(false);
   const [editingJob, setEditingJob] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [banner, setBanner] = useState(null);
@@ -33,11 +38,6 @@ export default function RecruiterJobsPage() {
       .getSkills()
       .then((res) => setSkills(res.skills || []))
       .catch(() => {});
-
-    api
-      .getDevPersonas()
-      .then((res) => setDevPersonas(res.personas || []))
-      .catch(() => setDevPersonas([]));
   }, []);
 
   const loadJobs = useCallback(async () => {
@@ -58,27 +58,24 @@ export default function RecruiterJobsPage() {
 
   useEffect(() => {
     loadJobs();
-  }, [loadJobs]);
+    setEditingJob(null);
+    setConfirmDeleteId(null);
+  }, [loadJobs, auth.user?.id]);
 
   async function handleDevSignIn(personaId) {
     try {
-      const res = await api.devLogin(personaId);
-      setStoredAuth(res.token, res.user);
-      setAuth({ token: res.token, user: res.user });
-      setBanner({ type: 'success', text: `Signed in as ${res.user.name} (${res.user.role}).` });
-      setEditingJob(null);
-      setShowCreateForm(false);
+      const user = await onSelectPersona(personaId);
+      setBanner({ type: 'success', text: `Signed in as ${user.name} (${user.role}).` });
     } catch (err) {
       setBanner({ type: 'error', text: err.message });
     }
   }
 
-  function handleSignOut() {
-    clearStoredAuth();
-    setAuth({ token: '', user: null });
+  function handleSignOutClick() {
+    onSignOut();
     setJobs([]);
     setEditingJob(null);
-    setShowCreateForm(false);
+    setConfirmDeleteId(null);
     setBanner({ type: 'info', text: 'Signed out.' });
   }
 
@@ -87,7 +84,6 @@ export default function RecruiterJobsPage() {
     try {
       const res = await api.createJob(payload);
       setJobs((prev) => [res.job, ...prev]);
-      setShowCreateForm(false);
       setBanner({ type: 'success', text: `Published "${res.job.title}".` });
     } finally {
       setSubmitting(false);
@@ -131,6 +127,9 @@ export default function RecruiterJobsPage() {
     try {
       await api.deleteJob(job._id);
       setJobs((prev) => prev.filter((j) => j._id !== job._id));
+      if (editingJob?._id === job._id) {
+        setEditingJob(null);
+      }
       setConfirmDeleteId(null);
       setBanner({ type: 'info', text: `Deleted "${job.title}".` });
     } catch (err) {
@@ -143,301 +142,475 @@ export default function RecruiterJobsPage() {
     return jobs.filter((j) => j.status === statusFilter);
   }, [jobs, statusFilter]);
 
-  const openCount = jobs.filter((j) => j.status === 'open').length;
-  const closedCount = jobs.filter((j) => j.status === 'closed').length;
+  const openCount = useMemo(() => jobs.filter((j) => j.status === 'open').length, [jobs]);
+  const closedCount = useMemo(() => jobs.filter((j) => j.status === 'closed').length, [jobs]);
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-4 py-4">
-          <div>
-            <span className="text-xs font-semibold uppercase tracking-wider text-indigo-600">
-              SkillBridge · Module 1
-            </span>
-            <h1 className="text-xl font-bold text-slate-900">Recruiter Job Posts</h1>
-          </div>
+    <main
+      id="top"
+      className="max-w-[1200px] mx-auto px-4 md:px-6 py-6 md:py-10 flex flex-col gap-6 md:gap-8"
+    >
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="flex flex-col gap-1">
+          <span className="font-label text-label-md uppercase text-coral-accent dark:text-dark-primary">
+            Recruiter Workspace
+          </span>
+          <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg text-light-on-surface dark:text-dark-on-surface">
+            Recruiter Job Posts
+          </h1>
+          <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            Publish transparent BDT roles, tag required &amp; nice-to-have skills, and manage active listings.
+          </p>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {auth.user ? (
-              <>
-                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700">
-                  {auth.user.name} · <strong className="uppercase">{auth.user.role}</strong>
-                </span>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Sign Out
-                </button>
-              </>
-            ) : (
-              <span className="text-xs text-slate-500">Not signed in</span>
-            )}
+        <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
+          {auth.user && (
+            <div className="px-3.5 py-2 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant flex items-center gap-2.5">
+              <span className="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface">
+                {auth.user.name}
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm uppercase">
+                {auth.user.role}
+              </span>
+            </div>
+          )}
+          <div className="px-4 py-2 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant flex items-center gap-3">
+            <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Open Roles
+            </span>
+            <span className="font-mono text-title-md tabular-nums text-coral-accent dark:text-dark-primary">
+              {openCount}
+            </span>
           </div>
         </div>
-      </header>
+      </div>
 
-      <main className="mx-auto max-w-5xl space-y-6 px-4 py-6">
-        {devPersonas.length > 0 && (
-          <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">
-                  Local Dev Auth (Disabled in Production)
-                </p>
-                <p className="text-xs text-amber-700">
-                  Quickly switch personas to test recruiter creation, ownership checks, and non-recruiter access.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {devPersonas.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => handleDevSignIn(p.id)}
-                    className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                      auth.user?.id === p.id
-                        ? 'border-amber-700 bg-amber-700 text-white'
-                        : 'border-amber-300 bg-white text-amber-900 hover:bg-amber-100'
-                    }`}
-                  >
-                    {p.name}
-                  </button>
-                ))}
-              </div>
+      {/* Local Dev Auth Bar (hidden when backend dev auth is unavailable) */}
+      {devPersonas.length > 0 && (
+        <section className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="font-label text-label-md uppercase tracking-wide text-coral-accent dark:text-dark-primary">
+                Local Dev Auth (Disabled in Production)
+              </p>
+              <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Switch personas via <code className="font-mono text-xs">/api/auth/dev-login</code> to test role enforcement and post ownership.
+              </p>
             </div>
-          </section>
-        )}
-
-        {banner && (
-          <div
-            role="status"
-            className={`flex items-center justify-between rounded-lg border px-4 py-2.5 text-sm ${
-              banner.type === 'error'
-                ? 'border-rose-200 bg-rose-50 text-rose-800'
-                : banner.type === 'success'
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                  : 'border-slate-200 bg-white text-slate-700'
-            }`}
-          >
-            <span>{banner.text}</span>
-            <button
-              type="button"
-              onClick={() => setBanner(null)}
-              className="text-xs font-semibold opacity-70 hover:opacity-100"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {!auth.token ? (
-          <div className="rounded-xl border border-slate-200 bg-white p-8 text-center">
-            <h2 className="text-base font-semibold text-slate-900">Sign in to manage job posts</h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Use the Local Dev Auth buttons above to sign in as a recruiter.
-            </p>
-          </div>
-        ) : auth.user?.role !== 'recruiter' ? (
-          <div className="rounded-xl border border-rose-200 bg-rose-50 p-6 text-center">
-            <h2 className="text-base font-semibold text-rose-900">Recruiter Role Required</h2>
-            <p className="mt-1 text-sm text-rose-700">
-              You are signed in as <strong>{auth.user?.role}</strong>. Only recruiters can create or manage job posts.
-            </p>
-          </div>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-2">
-                {['all', 'open', 'closed'].map((tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setStatusFilter(tab)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold capitalize transition ${
-                      statusFilter === tab
-                        ? 'bg-slate-900 text-white'
-                        : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    {tab} (
-                    {tab === 'all' ? jobs.length : tab === 'open' ? openCount : closedCount})
-                  </button>
-                ))}
-              </div>
-
-              {!showCreateForm && !editingJob && (
+            <div className="flex flex-wrap items-center gap-2">
+              {devPersonas.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => handleDevSignIn(p.id)}
+                  className={`rounded border px-3 py-1.5 font-label text-label-md transition-colors duration-state-change ${
+                    auth.user?.id === p.id
+                      ? 'border-light-secondary bg-light-secondary text-light-on-secondary'
+                      : 'border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:border-coral-accent/60'
+                  }`}
+                >
+                  {p.name}
+                </button>
+              ))}
+              {auth.user && (
                 <button
                   type="button"
-                  onClick={() => setShowCreateForm(true)}
-                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
+                  onClick={handleSignOutClick}
+                  className="inline-flex items-center gap-1.5 rounded border border-light-outline-variant px-3 py-1.5 font-label text-label-md text-light-on-surface-variant hover:text-light-on-surface"
                 >
-                  + Create Job Post
+                  <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Sign Out</span>
                 </button>
               )}
             </div>
+          </div>
+        </section>
+      )}
 
-            {showCreateForm && (
-              <JobPostForm
-                skills={skills}
-                onSubmit={handleCreate}
-                onCancel={() => setShowCreateForm(false)}
-                submitting={submitting}
-              />
-            )}
+      {banner && (
+        <div
+          role={banner.type === 'error' ? 'alert' : 'status'}
+          className={`flex items-center justify-between gap-3 rounded border px-4 py-3 font-body text-body-sm ${
+            banner.type === 'error'
+              ? 'border-error/50 bg-light-error-container text-light-on-error-container'
+              : 'border-light-outline-variant bg-light-secondary-container text-light-on-secondary-container'
+          }`}
+        >
+          <span>{banner.text}</span>
+          <button
+            type="button"
+            onClick={() => setBanner(null)}
+            className="font-label text-label-md opacity-80 hover:opacity-100"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
-            {editingJob && (
-              <JobPostForm
-                skills={skills}
-                initialJob={editingJob}
-                onSubmit={handleUpdate}
-                onCancel={() => setEditingJob(null)}
-                submitting={submitting}
-              />
-            )}
+      {!auth.token ? (
+        <div className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container p-8 text-center flex flex-col items-center gap-2">
+          <h2 className="font-title text-title-lg text-light-on-surface dark:text-dark-on-surface">
+            Sign in to manage job posts
+          </h2>
+          <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant max-w-md">
+            Use the Local Dev Auth buttons above (or the navbar switcher) to sign in as a recruiter.
+          </p>
+        </div>
+      ) : auth.user?.role !== 'recruiter' ? (
+        <div
+          role="alert"
+          className="rounded-md border border-error/50 bg-light-error-container p-6 flex items-start gap-3 text-light-on-error-container"
+        >
+          <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
+          <div>
+            <h2 className="font-title text-title-md">Recruiter Role Required</h2>
+            <p className="font-body text-body-sm mt-1">
+              You are signed in as <strong className="uppercase">{auth.user?.role}</strong>. Only recruiters can create or manage job posts (enforced by server middleware).
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left: Posted Jobs Table + Mobile Cards */}
+          <section className="lg:col-span-8 flex flex-col gap-4" aria-label="Posted jobs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div
+                className="flex items-center gap-2"
+                role="tablist"
+                aria-label="Filter jobs by status"
+              >
+                {[
+                  { key: 'all', label: `All (${jobs.length})` },
+                  { key: 'open', label: `Open (${openCount})` },
+                  { key: 'closed', label: `Closed (${closedCount})` },
+                ].map((tab) => {
+                  const isActive = statusFilter === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => setStatusFilter(tab.key)}
+                      className={
+                        isActive
+                          ? 'px-3.5 py-1.5 rounded-full bg-light-secondary dark:bg-dark-primary text-light-on-secondary dark:text-dark-on-primary font-label text-label-md'
+                          : 'px-3.5 py-1.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-label-md hover:bg-light-surface-container-high/60'
+                      }
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Owner-scoped API
+              </span>
+            </div>
 
             {loading ? (
-              <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+              <div className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-8 text-center font-body text-body-md text-light-on-surface-variant">
                 Loading your job posts...
               </div>
-            ) : filteredJobs.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
-                <p className="text-sm font-medium text-slate-700">No job posts in this view yet.</p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Click &ldquo;+ Create Job Post&rdquo; to publish your first opening.
-                </p>
-              </div>
             ) : (
-              <div className="space-y-4">
-                {filteredJobs.map((job) => (
-                  <article
-                    key={job._id}
-                    className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-4">
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-lg font-semibold text-slate-900">{job.title}</h3>
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase ${
-                              job.status === 'open'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-slate-200 text-slate-700'
-                            }`}
-                          >
-                            {job.status}
-                          </span>
-                        </div>
-                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
-                          <span>Location: {job.location}</span>
-                          <span className="capitalize">Type: {job.jobType}</span>
-                          <span>
-                            Salary: BDT {formatBDT(job.salaryMin)} – {formatBDT(job.salaryMax)}
-                          </span>
-                          <span>Deadline: {formatDate(job.deadline)}</span>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowCreateForm(false);
-                            setEditingJob(job);
-                          }}
-                          className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              <>
+                {/* Desktop Interactive Table */}
+                <div className="hidden md:block rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant overflow-hidden">
+                  <table className="w-full text-left border-collapse">
+                    <thead className="bg-light-surface-container-low dark:bg-dark-surface-container-high border-b border-light-outline-variant dark:border-dark-outline-variant">
+                      <tr>
+                        <th
+                          scope="col"
+                          className="px-4 py-3 font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant"
                         >
-                          Edit
-                        </button>
-
-                        {job.status === 'open' ? (
-                          <button
-                            type="button"
-                            onClick={() => handleClose(job)}
-                            className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-100"
+                          Role &amp; Skills
+                        </th>
+                        <th
+                          scope="col"
+                          className="px-4 py-3 font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                        >
+                          BDT &amp; Deadline
+                        </th>
+                        <th
+                          scope="col"
+                          className="px-4 py-3 font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                        >
+                          Status
+                        </th>
+                        <th
+                          scope="col"
+                          className="px-4 py-3 text-right font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                        >
+                          Actions
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                      {filteredJobs.map((job) => {
+                        const isOpen = job.status === 'open';
+                        return (
+                          <tr
+                            key={job._id}
+                            className="transition-colors duration-state-change hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container-high/40"
                           >
-                            Close
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleReopen(job)}
-                            className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+                            <td className="px-4 py-4 align-top">
+                              <div className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
+                                {job.title}
+                              </div>
+                              <div className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                                {job.location} • <span className="capitalize">{job.jobType}</span>
+                              </div>
+                              <p className="font-body text-body-sm text-light-on-surface-variant/90 mt-1 line-clamp-2">
+                                {job.description}
+                              </p>
+                              <div className="flex flex-wrap gap-1.5 pt-2">
+                                {(job.requiredSkills || []).map((skill) => (
+                                  <span
+                                    key={skill._id || skill}
+                                    className="px-2 py-0.5 rounded bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container font-label text-label-sm"
+                                  >
+                                    Req: {skill.name || skill}
+                                  </span>
+                                ))}
+                                {(job.niceToHaveSkills || []).map((skill) => (
+                                  <span
+                                    key={skill._id || skill}
+                                    className="px-2 py-0.5 rounded bg-light-surface-container-high text-light-on-surface-variant font-label text-label-sm"
+                                  >
+                                    Nice: {skill.name || skill}
+                                  </span>
+                                ))}
+                              </div>
+                            </td>
+                            <td className="px-4 py-4 align-top whitespace-nowrap">
+                              <div className="font-mono text-mono-md tabular-nums text-light-on-surface dark:text-dark-on-surface">
+                                BDT {formatBDT(job.salaryMin)} – {formatBDT(job.salaryMax)}
+                              </div>
+                              <div className="font-mono text-body-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+                                {formatDate(job.deadline)}
+                              </div>
+                            </td>
+                            <td className="px-4 py-4 align-top">
+                              <span
+                                className={
+                                  isOpen
+                                    ? 'inline-flex items-center px-2.5 py-0.5 rounded-full bg-success/20 text-emerald-300 border border-success/40 font-label text-label-md uppercase'
+                                    : 'inline-flex items-center px-2.5 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-label text-label-md uppercase'
+                                }
+                              >
+                                {job.status}
+                              </span>
+                            </td>
+                            <td className="px-4 py-4 align-top text-right">
+                              <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingJob(job)}
+                                  className="px-2.5 py-1 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high"
+                                >
+                                  Edit
+                                </button>
+                                {isOpen ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleClose(job)}
+                                    className="px-2.5 py-1 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high"
+                                  >
+                                    Close
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleReopen(job)}
+                                    className="px-2.5 py-1 rounded border border-success/40 bg-success/15 font-label text-label-md text-emerald-300 hover:bg-success/25"
+                                  >
+                                    Reopen
+                                  </button>
+                                )}
+
+                                {confirmDeleteId === job._id ? (
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDelete(job)}
+                                      className="px-2.5 py-1 rounded bg-error text-on-error font-label text-label-md hover:opacity-90"
+                                    >
+                                      Confirm Delete
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteId(null)}
+                                      className="px-2 py-1 rounded border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(job._id)}
+                                    className="px-2.5 py-1 rounded bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container font-label text-label-md hover:opacity-90"
+                                  >
+                                    Delete
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {filteredJobs.length === 0 && (
+                        <tr>
+                          <td
+                            colSpan={4}
+                            className="px-4 py-8 text-center font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant"
                           >
-                            Reopen
-                          </button>
-                        )}
-
-                        {confirmDeleteId === job._id ? (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => handleDelete(job)}
-                              className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
-                            >
-                              Confirm Delete
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(job._id)}
-                            className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50"
-                          >
-                            Delete
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    <p className="mt-3 whitespace-pre-line text-sm text-slate-700">
-                      {job.description}
-                    </p>
-
-                    <div className="mt-4 space-y-2 border-t border-slate-100 pt-3">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-xs font-semibold text-slate-600">Required:</span>
-                        {(job.requiredSkills || []).map((skill) => (
-                          <span
-                            key={skill._id}
-                            className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700"
-                          >
-                            {skill.name}
-                          </span>
-                        ))}
-                      </div>
-
-                      {job.niceToHaveSkills && job.niceToHaveSkills.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-xs font-semibold text-slate-600">
-                            Nice-to-Have:
-                          </span>
-                          {job.niceToHaveSkills.map((skill) => (
-                            <span
-                              key={skill._id}
-                              className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700"
-                            >
-                              {skill.name}
-                            </span>
-                          ))}
-                        </div>
+                            No job posts in this view yet. Use the form on the right to publish one.
+                          </td>
+                        </tr>
                       )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Job Card Stack */}
+                <div className="md:hidden flex flex-col gap-3">
+                  {filteredJobs.length === 0 ? (
+                    <div className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-6 text-center font-body text-body-sm text-light-on-surface-variant">
+                      No job posts in this view yet.
                     </div>
-                  </article>
-                ))}
-              </div>
+                  ) : (
+                    filteredJobs.map((job) => {
+                      const isOpen = job.status === 'open';
+                      return (
+                        <article
+                          key={job._id}
+                          className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-4 flex flex-col gap-3"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <h3 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
+                                {job.title}
+                              </h3>
+                              <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                                {job.location} • <span className="capitalize">{job.jobType}</span>
+                              </p>
+                            </div>
+                            <span
+                              className={
+                                isOpen
+                                  ? 'px-2.5 py-0.5 rounded-full bg-success/20 text-emerald-300 border border-success/40 font-label text-label-sm uppercase'
+                                  : 'px-2.5 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-label text-label-sm uppercase'
+                              }
+                            >
+                              {job.status}
+                            </span>
+                          </div>
+
+                          <p className="font-body text-body-sm text-light-on-surface-variant line-clamp-2">
+                            {job.description}
+                          </p>
+
+                          <div className="flex flex-wrap gap-1.5">
+                            {(job.requiredSkills || []).map((skill) => (
+                              <span
+                                key={skill._id || skill}
+                                className="px-2 py-0.5 rounded bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container font-label text-label-sm"
+                              >
+                                Req: {skill.name || skill}
+                              </span>
+                            ))}
+                            {(job.niceToHaveSkills || []).map((skill) => (
+                              <span
+                                key={skill._id || skill}
+                                className="px-2 py-0.5 rounded bg-light-surface-container-high text-light-on-surface-variant font-label text-label-sm"
+                              >
+                                Nice: {skill.name || skill}
+                              </span>
+                            ))}
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+                            <div className="font-mono text-body-sm tabular-nums text-light-on-surface dark:text-dark-on-surface">
+                              BDT {formatBDT(job.salaryMin)}–{formatBDT(job.salaryMax)} •{' '}
+                              {formatDate(job.deadline)}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setEditingJob(job)}
+                                className="px-2.5 py-1 rounded border border-light-outline-variant font-label text-label-md"
+                              >
+                                Edit
+                              </button>
+                              {isOpen ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleClose(job)}
+                                  className="px-2.5 py-1 rounded border border-light-outline-variant font-label text-label-md"
+                                >
+                                  Close
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleReopen(job)}
+                                  className="px-2.5 py-1 rounded border border-success/40 bg-success/15 text-emerald-300 font-label text-label-md"
+                                >
+                                  Reopen
+                                </button>
+                              )}
+
+                              {confirmDeleteId === job._id ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDelete(job)}
+                                    className="px-2.5 py-1 rounded bg-error text-on-error font-label text-label-md"
+                                  >
+                                    Confirm Delete
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    className="px-2 py-1 rounded border border-light-outline-variant font-label text-label-sm"
+                                  >
+                                    Cancel
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(job._id)}
+                                  className="px-2.5 py-1 rounded bg-light-error-container text-light-on-error-container font-label text-label-md"
+                                >
+                                  Delete
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })
+                  )}
+                </div>
+              </>
             )}
-          </>
-        )}
-      </main>
-    </div>
+          </section>
+
+          {/* Right: Create / Edit Job Post Form */}
+          <div className="lg:col-span-4">
+            <JobPostForm
+              skills={skills}
+              initialJob={editingJob}
+              onSubmit={editingJob ? handleUpdate : handleCreate}
+              onCancel={editingJob ? () => setEditingJob(null) : undefined}
+              submitting={submitting}
+            />
+          </div>
+        </div>
+      )}
+    </main>
   );
 }

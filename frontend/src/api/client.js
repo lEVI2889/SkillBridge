@@ -52,6 +52,8 @@ export const api = {
   getDevPersonas: () => request('/api/auth/dev-personas'),
   devLogin: (personaId) => request('/api/auth/dev-login', { method: 'POST', body: { personaId } }),
   getSkills: (q = '') => request(`/api/skills${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  getPublicJobs: (status = 'open') =>
+    request(`/api/jobs${status ? `?status=${encodeURIComponent(status)}` : ''}`),
   getMyJobs: () => request('/api/jobs/mine'),
   createJob: (payload) => request('/api/jobs', { method: 'POST', body: payload }),
   updateJob: (id, payload) => request(`/api/jobs/${id}`, { method: 'PATCH', body: payload }),
