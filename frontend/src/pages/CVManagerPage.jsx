@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { LogOut, ShieldAlert } from 'lucide-react';
 import { api } from '../api/client';
 import CVUpload from '../components/cv/CVUpload';
@@ -17,36 +17,92 @@ export default function CVManagerPage({
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [banner, setBanner] = useState(null);
 
+  const sessionEpochRef = useRef(0);
+  const sessionKeyRef = useRef('');
+  const listAbortRef = useRef(null);
+  const detailAbortRef = useRef(null);
+
+  const sessionKey = `${auth.token}:${auth.user?.id || ''}`;
+  sessionKeyRef.current = sessionKey;
+
+  const abortInFlightCVRequests = useCallback(() => {
+    if (listAbortRef.current) {
+      listAbortRef.current.abort();
+      listAbortRef.current = null;
+    }
+    if (detailAbortRef.current) {
+      detailAbortRef.current.abort();
+      detailAbortRef.current = null;
+    }
+  }, []);
+
   const notify = useCallback((type, text) => {
     setBanner({ type, text });
   }, []);
 
-  const fetchCVDetail = useCallback(async (id) => {
+  const fetchCVDetail = useCallback(async (id, expectedEpoch = sessionEpochRef.current) => {
+    if (detailAbortRef.current) {
+      detailAbortRef.current.abort();
+      detailAbortRef.current = null;
+    }
     if (!id) {
-      setSelectedCV(null);
+      if (sessionEpochRef.current === expectedEpoch) {
+        setSelectedCV(null);
+        setLoadingDetail(false);
+      }
       return;
     }
+
+    const controller = new AbortController();
+    detailAbortRef.current = controller;
     setLoadingDetail(true);
+
     try {
-      const res = await api.getCV(id);
+      const res = await api.getCV(id, { signal: controller.signal });
+      if (controller.signal.aborted || sessionEpochRef.current !== expectedEpoch) {
+        return;
+      }
       setSelectedCV(res.data || null);
-    } catch {
+    } catch (err) {
+      if (err?.name === 'AbortError' || sessionEpochRef.current !== expectedEpoch) {
+        return;
+      }
       setSelectedCV(null);
     } finally {
-      setLoadingDetail(false);
+      if (detailAbortRef.current === controller) {
+        detailAbortRef.current = null;
+      }
+      if (sessionEpochRef.current === expectedEpoch) {
+        setLoadingDetail(false);
+      }
     }
   }, []);
 
   const fetchCVs = useCallback(
-    async (preferredId = null) => {
+    async (preferredId = null, expectedEpoch = sessionEpochRef.current) => {
+      if (listAbortRef.current) {
+        listAbortRef.current.abort();
+        listAbortRef.current = null;
+      }
+
       if (!auth.token || auth.user?.role !== 'learner') {
-        setCvs([]);
-        setSelectedCV(null);
+        if (sessionEpochRef.current === expectedEpoch) {
+          setCvs([]);
+          setSelectedCV(null);
+          setLoadingList(false);
+        }
         return;
       }
+
+      const controller = new AbortController();
+      listAbortRef.current = controller;
       setLoadingList(true);
+
       try {
-        const res = await api.listCVs();
+        const res = await api.listCVs({ signal: controller.signal });
+        if (controller.signal.aborted || sessionEpochRef.current !== expectedEpoch) {
+          return;
+        }
         const list = res.data || [];
         setCvs(list);
 
@@ -60,29 +116,53 @@ export default function CVManagerPage({
           list.find((c) => c.isActive)?._id ||
           list[0]._id;
 
-        await fetchCVDetail(targetId);
+        await fetchCVDetail(targetId, expectedEpoch);
       } catch (err) {
+        if (err?.name === 'AbortError' || sessionEpochRef.current !== expectedEpoch) {
+          return;
+        }
         setCvs([]);
         setSelectedCV(null);
         setBanner({ type: 'error', text: err.message || 'Unable to load CVs.' });
       } finally {
-        setLoadingList(false);
+        if (listAbortRef.current === controller) {
+          listAbortRef.current = null;
+        }
+        if (sessionEpochRef.current === expectedEpoch) {
+          setLoadingList(false);
+        }
       }
     },
     [auth.token, auth.user?.role, fetchCVDetail]
   );
 
-  // Clear previous learner's CV state immediately whenever auth session/persona changes
+  // Immediately cancel in-flight requests and clear CV state whenever auth session/persona changes
   useEffect(() => {
+    sessionEpochRef.current += 1;
+    const currentEpoch = sessionEpochRef.current;
+
+    abortInFlightCVRequests();
     setCvs([]);
     setSelectedCV(null);
+    setLoadingList(false);
+    setLoadingDetail(false);
     setBanner(null);
+
     if (auth.token && auth.user?.role === 'learner') {
-      fetchCVs();
+      fetchCVs(null, currentEpoch);
     }
-  }, [auth.token, auth.user?.id, auth.user?.role, fetchCVs]);
+
+    return () => {
+      sessionEpochRef.current += 1;
+      abortInFlightCVRequests();
+    };
+  }, [auth.token, auth.user?.id, auth.user?.role, abortInFlightCVRequests, fetchCVs]);
 
   async function handleDevSignIn(personaId) {
+    sessionEpochRef.current += 1;
+    abortInFlightCVRequests();
+    setCvs([]);
+    setSelectedCV(null);
     try {
       const user = await onSelectPersona(personaId);
       setBanner({ type: 'success', text: `Signed in as ${user.name} (${user.role}).` });
@@ -92,26 +172,48 @@ export default function CVManagerPage({
   }
 
   function handleSignOutClick() {
+    sessionEpochRef.current += 1;
+    abortInFlightCVRequests();
     onSignOut();
     setCvs([]);
     setSelectedCV(null);
+    setLoadingList(false);
+    setLoadingDetail(false);
     setBanner({ type: 'info', text: 'Signed out. Previous CV state cleared.' });
   }
 
-  function handleCVUpdated(updatedCV) {
-    if (!updatedCV) return;
+  function handleCVUpdated(updatedCV, expectedSessionKey = sessionKey) {
+    if (!updatedCV || sessionKeyRef.current !== expectedSessionKey) return;
     setSelectedCV(updatedCV);
     setCvs((prev) =>
       prev.map((item) => (item._id === updatedCV._id ? { ...item, ...updatedCV } : item))
     );
   }
 
+  function handleGuardedRefresh(preferredId, expectedSessionKey = sessionKey) {
+    if (sessionKeyRef.current !== expectedSessionKey) return;
+    return fetchCVs(preferredId, sessionEpochRef.current);
+  }
+
+  function handleGuardedSelectCV(id, expectedSessionKey = sessionKey) {
+    if (sessionKeyRef.current !== expectedSessionKey) return;
+    return fetchCVDetail(id, sessionEpochRef.current);
+  }
+
+  function handleGuardedNotify(type, text, expectedSessionKey = sessionKey) {
+    if (sessionKeyRef.current !== expectedSessionKey) return;
+    notify(type, text);
+  }
+
   async function handleSetActiveFromDetail(id) {
+    const capturedEpoch = sessionEpochRef.current;
     try {
       const res = await api.setActiveCV(id);
+      if (sessionEpochRef.current !== capturedEpoch) return;
       notify('success', res.message || 'Active CV updated.');
-      await fetchCVs(id);
+      await fetchCVs(id, capturedEpoch);
     } catch (err) {
+      if (sessionEpochRef.current !== capturedEpoch) return;
       notify('error', err.message || 'Failed to set active CV.');
     }
   }
@@ -244,16 +346,16 @@ export default function CVManagerPage({
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div key={sessionKey} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <section className="lg:col-span-7 flex flex-col gap-6" aria-label="CV upload and versions">
-            <CVUpload onUploadSuccess={(created) => fetchCVs(created?._id)} />
+            <CVUpload onUploadSuccess={(created) => handleGuardedRefresh(created?._id, sessionKey)} />
             <CVList
               cvs={cvs}
               selectedId={selectedCV?._id}
               loading={loadingList}
-              onSelectCV={(id) => fetchCVDetail(id)}
-              onRefresh={fetchCVs}
-              onNotify={notify}
+              onSelectCV={(id) => handleGuardedSelectCV(id, sessionKey)}
+              onRefresh={(preferredId) => handleGuardedRefresh(preferredId, sessionKey)}
+              onNotify={(type, text) => handleGuardedNotify(type, text, sessionKey)}
             />
           </section>
 
@@ -261,9 +363,10 @@ export default function CVManagerPage({
             <CVDetail
               cv={selectedCV}
               loading={loadingDetail}
+              sessionKey={sessionKey}
               onCVUpdated={handleCVUpdated}
               onSetActive={handleSetActiveFromDetail}
-              onNotify={notify}
+              onNotify={(type, text) => handleGuardedNotify(type, text, sessionKey)}
             />
           </div>
         </div>

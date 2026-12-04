@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { connectDB, disconnectDB } = require('../config/db');
+const CV = require('../models/CV');
 const app = require('../app');
 
 let server;
@@ -255,6 +256,8 @@ describe('CV Upload & Management API (Auth, Ownership, Private Storage & Lifecyc
     assert.equal(pdfRes.data.data.isActive, true);
     assert.equal(pdfRes.data.data.version, 1);
     assert.equal(pdfRes.data.data.fileType, 'pdf');
+    assert.equal(pdfRes.data.data.extractionStatus, 'extracted');
+    assert.match(pdfRes.data.data.extractedText, /Arif Frontend React CV/);
     learner1PdfId = pdfRes.data.data._id;
 
     // Public /uploads static route must NOT expose files
@@ -359,6 +362,19 @@ describe('CV Upload & Management API (Auth, Ownership, Private Storage & Lifecyc
     assert.equal(renameRes.status, 200);
     assert.equal(renameRes.data.data.fileName, 'Frontend Resume v1');
 
+    const replacePdfBuf = createSyntheticPdfBuffer('Replaced PDF GraphQL Express');
+    const replacePdfRes = await apiUpload(`/api/cv/${learner1PdfId}/replace`, {
+      method: 'PUT',
+      token: learner1Token,
+      filename: 'replaced_cv.pdf',
+      mimeType: 'application/pdf',
+      buffer: replacePdfBuf,
+    });
+    assert.equal(replacePdfRes.status, 200);
+    assert.equal(replacePdfRes.data.data.version, 2);
+    assert.equal(replacePdfRes.data.data.extractionStatus, 'extracted');
+    assert.match(replacePdfRes.data.data.extractedText, /Replaced PDF GraphQL Express/);
+
     const replaceRes = await apiUpload(`/api/cv/${learner1PdfId}/replace`, {
       method: 'PUT',
       token: learner1Token,
@@ -367,8 +383,40 @@ describe('CV Upload & Management API (Auth, Ownership, Private Storage & Lifecyc
       buffer: createSyntheticDocxBuffer('Replaced DOCX Docker Kubernetes'),
     });
     assert.equal(replaceRes.status, 200);
-    assert.equal(replaceRes.data.data.version, 2);
+    assert.equal(replaceRes.data.data.version, 3);
+    assert.equal(replaceRes.data.data.extractionStatus, 'extracted');
     assert.match(replaceRes.data.data.extractedText, /Kubernetes/);
+
+    // Failed DB save during replacement must preserve original CV record and original file
+    const expectedCurrentBytes = createSyntheticDocxBuffer('Replaced DOCX Docker Kubernetes');
+    const filesCountBeforeFail = fs.readdirSync(tempUploadDir).length;
+    const origSave = CV.prototype.save;
+    CV.prototype.save = async function failOnce() {
+      CV.prototype.save = origSave;
+      throw new Error('Simulated DB save failure');
+    };
+    const failedReplaceRes = await apiUpload(`/api/cv/${learner1PdfId}/replace`, {
+      method: 'PUT',
+      token: learner1Token,
+      filename: 'should_rollback.pdf',
+      mimeType: 'application/pdf',
+      buffer: createSyntheticPdfBuffer('Rollback Phrase'),
+    });
+    CV.prototype.save = origSave;
+    assert.equal(failedReplaceRes.status, 500);
+    assert.equal(fs.readdirSync(tempUploadDir).length, filesCountBeforeFail);
+
+    const intactDetail = await apiJson(`/api/cv/${learner1PdfId}`, { token: learner1Token });
+    assert.equal(intactDetail.status, 200);
+    assert.equal(intactDetail.data.data.version, 3);
+    assert.equal(intactDetail.data.data.originalName, 'replaced_cv.docx');
+
+    const intactFileRes = await fetch(`${baseUrl}/api/cv/${learner1PdfId}/file`, {
+      headers: { Authorization: `Bearer ${learner1Token}` },
+    });
+    assert.equal(intactFileRes.status, 200);
+    const intactBuf = Buffer.from(await intactFileRes.arrayBuffer());
+    assert.equal(Buffer.compare(intactBuf, expectedCurrentBytes), 0);
 
     const activeRes = await apiJson(`/api/cv/${learner1DocxId}/set-active`, {
       method: 'PUT',
@@ -434,6 +482,27 @@ describe('CV Upload & Management API (Auth, Ownership, Private Storage & Lifecyc
       token: learner1Token,
     });
     assert.equal(delRemaining.status, 200);
+    assert.equal(fs.readdirSync(tempUploadDir).length, 0);
+  });
+
+  it('reports extraction failure accurately without storing error text as extractedText', async () => {
+    const badPdfRes = await apiUpload('/api/cv/upload', {
+      token: learner1Token,
+      filename: 'corrupt.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.4\ncorrupt-not-valid', 'utf8'),
+    });
+    assert.equal(badPdfRes.status, 201);
+    assert.equal(badPdfRes.data.data.extractionStatus, 'failed');
+    assert.equal(badPdfRes.data.data.extractedText, '');
+    assert.ok(badPdfRes.data.data.extractionError.length > 0);
+    assert.match(badPdfRes.data.message, /extraction failed/i);
+
+    const cleanup = await apiJson(`/api/cv/${badPdfRes.data.data._id}`, {
+      method: 'DELETE',
+      token: learner1Token,
+    });
+    assert.equal(cleanup.status, 200);
     assert.equal(fs.readdirSync(tempUploadDir).length, 0);
   });
 });

@@ -49,6 +49,15 @@ const cvSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    extractionStatus: {
+      type: String,
+      enum: ['extracted', 'empty', 'failed'],
+      default: 'extracted',
+    },
+    extractionError: {
+      type: String,
+      default: '',
+    },
     isActive: {
       type: Boolean,
       default: false,

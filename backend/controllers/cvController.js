@@ -24,22 +24,43 @@ function isOwnedBy(cv, userId) {
 
 async function extractText(filePath, fileType) {
   try {
+    let text = '';
     if (fileType === 'pdf') {
       const pdfParse = require('pdf-parse');
       const fileBuffer = fs.readFileSync(filePath);
-      const pdfData = await pdfParse(fileBuffer);
-      return (pdfData.text || '').trim();
-    }
-    if (fileType === 'docx') {
+      // Copy into an unpooled Uint8Array so pdf-parse's pdf.js never hits pooled Buffer byteOffset issues
+      const pdfData = await pdfParse(Uint8Array.from(fileBuffer));
+      text = (pdfData.text || '').trim();
+    } else if (fileType === 'docx') {
       const mammoth = require('mammoth');
       const result = await mammoth.extractRawText({ path: filePath });
-      return (result.value || '').trim();
+      text = (result.value || '').trim();
     }
-    return '';
+    return {
+      text,
+      extractionStatus: text ? 'extracted' : 'empty',
+      extractionError: '',
+    };
   } catch (error) {
     console.error(`Text extraction failed: ${error.message}`);
-    return '[Text extraction failed — please try re-uploading]';
+    return {
+      text: '',
+      extractionStatus: 'failed',
+      extractionError: error.message || 'Text extraction failed.',
+    };
   }
+}
+
+function buildUploadMessage(verb, extractionStatus) {
+  if (extractionStatus === 'failed') {
+    return `CV ${verb}, but text extraction failed.`;
+  }
+  if (extractionStatus === 'empty') {
+    return `CV ${verb}, but no selectable text was found in the file.`;
+  }
+  return verb === 'replaced'
+    ? 'CV file replaced and text re-extracted!'
+    : 'CV uploaded and text extracted successfully!';
 }
 
 async function findOwnedCV(id, userId, res) {
@@ -72,7 +93,7 @@ exports.uploadCV = async (req, res, next) => {
     }
 
     const fileType = path.extname(req.file.originalname).slice(1).toLowerCase();
-    const extractedText = await extractText(req.file.path, fileType);
+    const extraction = await extractText(req.file.path, fileType);
 
     const ownerId = req.user.id;
     const cvCount = await CV.countDocuments({ userId: ownerId });
@@ -88,7 +109,9 @@ exports.uploadCV = async (req, res, next) => {
       storedFileName: req.file.filename,
       fileType,
       fileSize: req.file.size,
-      extractedText,
+      extractedText: extraction.text,
+      extractionStatus: extraction.extractionStatus,
+      extractionError: extraction.extractionError,
       isActive: cvCount === 0,
       targetRole: (req.body.targetRole || '').trim(),
       skills: [],
@@ -97,7 +120,7 @@ exports.uploadCV = async (req, res, next) => {
 
     return res.status(201).json({
       success: true,
-      message: 'CV uploaded and text extracted successfully!',
+      message: buildUploadMessage('uploaded', extraction.extractionStatus),
       data: newCV,
     });
   } catch (error) {
@@ -208,25 +231,36 @@ exports.replaceCV = async (req, res, next) => {
       return undefined;
     }
 
-    if (cv.filePath && fs.existsSync(cv.filePath)) {
-      fs.unlinkSync(cv.filePath);
-    }
-
+    const previousFilePath = cv.filePath;
     const fileType = path.extname(req.file.originalname).slice(1).toLowerCase();
-    const extractedText = await extractText(req.file.path, fileType);
+    const extraction = await extractText(req.file.path, fileType);
 
     cv.originalName = req.file.originalname;
     cv.filePath = req.file.path;
     cv.storedFileName = req.file.filename;
     cv.fileType = fileType;
     cv.fileSize = req.file.size;
-    cv.extractedText = extractedText;
+    cv.extractedText = extraction.text;
+    cv.extractionStatus = extraction.extractionStatus;
+    cv.extractionError = extraction.extractionError;
     cv.version = cv.version + 1;
     await cv.save();
 
+    if (
+      previousFilePath &&
+      previousFilePath !== req.file.path &&
+      fs.existsSync(previousFilePath)
+    ) {
+      try {
+        fs.unlinkSync(previousFilePath);
+      } catch {
+        // Non-fatal cleanup of superseded file
+      }
+    }
+
     return res.status(200).json({
       success: true,
-      message: 'CV file replaced and text re-extracted!',
+      message: buildUploadMessage('replaced', extraction.extractionStatus),
       data: cv,
     });
   } catch (error) {

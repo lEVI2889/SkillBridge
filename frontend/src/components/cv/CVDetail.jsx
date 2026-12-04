@@ -1,5 +1,14 @@
-import { useEffect, useState } from 'react';
-import { Briefcase, Check, Copy, Download, ExternalLink, FileText, Star } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  Briefcase,
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  FileText,
+  Star,
+} from 'lucide-react';
 import { api } from '../../api/client';
 import SkillTagManager from './SkillTagManager';
 
@@ -12,39 +21,79 @@ const PRESET_ROLES = [
   'QA Engineer',
 ];
 
-export default function CVDetail({ cv, loading, onCVUpdated, onSetActive, onNotify }) {
+export default function CVDetail({
+  cv,
+  loading,
+  sessionKey,
+  onCVUpdated,
+  onSetActive,
+  onNotify,
+}) {
   const [targetRole, setTargetRole] = useState('');
   const [savingRole, setSavingRole] = useState(false);
   const [roleSavedMsg, setRoleSavedMsg] = useState('');
   const [copied, setCopied] = useState(false);
   const [downloading, setDownloading] = useState(false);
 
+  const fileAbortRef = useRef(null);
+  const activeSessionRef = useRef(sessionKey);
+  activeSessionRef.current = sessionKey;
+
   useEffect(() => {
     setTargetRole(cv?.targetRole || '');
     setRoleSavedMsg('');
   }, [cv?._id, cv?.targetRole]);
 
+  // Abort any in-flight private file fetch when the selected CV or auth session changes
+  useEffect(() => {
+    return () => {
+      if (fileAbortRef.current) {
+        fileAbortRef.current.abort();
+        fileAbortRef.current = null;
+      }
+      setDownloading(false);
+    };
+  }, [cv?._id, sessionKey]);
+
   async function handleSaveRole(roleOverride) {
     if (!cv) return;
+    const capturedSession = activeSessionRef.current;
     const roleToSave = typeof roleOverride === 'string' ? roleOverride : targetRole;
     setSavingRole(true);
     setRoleSavedMsg('');
     try {
       const res = await api.setTargetRole(cv._id, roleToSave);
+      if (activeSessionRef.current !== capturedSession) return;
       setRoleSavedMsg('Target role saved!');
-      if (onCVUpdated) onCVUpdated(res.data);
+      if (onCVUpdated) onCVUpdated(res.data, capturedSession);
     } catch (err) {
+      if (activeSessionRef.current !== capturedSession) return;
       if (onNotify) onNotify('error', err.message || 'Failed to update target role.');
     } finally {
-      setSavingRole(false);
+      if (activeSessionRef.current === capturedSession) {
+        setSavingRole(false);
+      }
     }
   }
 
   async function handleOpenOrDownload(download = false) {
     if (!cv) return;
+    if (fileAbortRef.current) {
+      fileAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    fileAbortRef.current = controller;
+    const capturedSession = activeSessionRef.current;
+    const capturedCvId = cv._id;
+
     setDownloading(true);
     try {
-      const blob = await api.getCVFileBlob(cv._id, download);
+      const blob = await api.getCVFileBlob(capturedCvId, download, {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted || activeSessionRef.current !== capturedSession) {
+        return;
+      }
       const blobUrl = URL.createObjectURL(blob);
       if (download) {
         const a = document.createElement('a');
@@ -58,9 +107,17 @@ export default function CVDetail({ cv, loading, onCVUpdated, onSetActive, onNoti
       }
       setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
     } catch (err) {
+      if (err?.name === 'AbortError' || activeSessionRef.current !== capturedSession) {
+        return;
+      }
       if (onNotify) onNotify('error', err.message || 'Unable to load CV file.');
     } finally {
-      setDownloading(false);
+      if (fileAbortRef.current === controller) {
+        fileAbortRef.current = null;
+      }
+      if (activeSessionRef.current === capturedSession) {
+        setDownloading(false);
+      }
     }
   }
 
@@ -100,6 +157,8 @@ export default function CVDetail({ cv, loading, onCVUpdated, onSetActive, onNoti
   const wordCount = cv.extractedText
     ? cv.extractedText.trim().split(/\s+/).filter(Boolean).length
     : 0;
+  const extractionFailed = cv.extractionStatus === 'failed';
+  const extractionEmpty = cv.extractionStatus === 'empty';
 
   return (
     <aside className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-5 md:p-6 flex flex-col gap-5">
@@ -202,7 +261,7 @@ export default function CVDetail({ cv, loading, onCVUpdated, onSetActive, onNoti
       </div>
 
       {/* Skill Tag Manager */}
-      <SkillTagManager cv={cv} onCVUpdated={onCVUpdated} />
+      <SkillTagManager cv={cv} onCVUpdated={(updated) => onCVUpdated(updated, sessionKey)} />
 
       {/* Extracted Text Preview */}
       <div className="border-t border-light-outline-variant dark:border-dark-outline-variant pt-4 flex flex-col gap-2">
@@ -210,10 +269,12 @@ export default function CVDetail({ cv, loading, onCVUpdated, onSetActive, onNoti
           <div>
             <h3 className="font-title text-title-md text-light-on-surface">Extracted CV Text</h3>
             <p className="font-mono text-label-sm text-light-on-surface-variant">
-              {wordCount} words extracted from {cv.fileType?.toUpperCase()}
+              {extractionFailed
+                ? `Extraction failed (${cv.fileType?.toUpperCase()})`
+                : `${wordCount} words extracted from ${cv.fileType?.toUpperCase()}`}
             </p>
           </div>
-          {cv.extractedText && (
+          {!extractionFailed && cv.extractedText && (
             <button
               type="button"
               onClick={handleCopyText}
@@ -234,17 +295,34 @@ export default function CVDetail({ cv, loading, onCVUpdated, onSetActive, onNoti
           )}
         </div>
 
-        <div className="rounded border border-light-outline-variant bg-light-surface-container-low p-3.5 max-h-60 overflow-y-auto">
-          {cv.extractedText && cv.extractedText.trim() !== '' ? (
-            <pre className="whitespace-pre-wrap font-body text-body-sm text-light-on-surface-variant leading-relaxed">
-              {cv.extractedText}
-            </pre>
-          ) : (
-            <p className="font-body text-body-sm text-light-on-surface-variant italic">
-              No text could be extracted from this file.
-            </p>
-          )}
-        </div>
+        {extractionFailed ? (
+          <div
+            role="alert"
+            className="rounded border border-error/50 bg-light-error-container p-3.5 flex items-start gap-2.5 text-light-on-error-container"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="font-body text-body-sm">
+              <p className="font-title text-label-lg">Text extraction failed</p>
+              <p className="mt-0.5 opacity-90">
+                {cv.extractionError || 'This file could not be parsed. Try replacing it with a valid text-based PDF or DOCX.'}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="rounded border border-light-outline-variant bg-light-surface-container-low p-3.5 max-h-60 overflow-y-auto">
+            {cv.extractedText && cv.extractedText.trim() !== '' ? (
+              <pre className="whitespace-pre-wrap font-body text-body-sm text-light-on-surface-variant leading-relaxed">
+                {cv.extractedText}
+              </pre>
+            ) : (
+              <p className="font-body text-body-sm text-light-on-surface-variant italic">
+                {extractionEmpty
+                  ? 'No selectable text was found in this file (it may be an image-only scan).'
+                  : 'No text extracted from this file.'}
+              </p>
+            )}
+          </div>
+        )}
       </div>
     </aside>
   );

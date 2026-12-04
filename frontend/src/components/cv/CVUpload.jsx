@@ -70,7 +70,11 @@ export default function CVUpload({ onUploadSuccess }) {
       formData.append('targetRole', targetRole.trim());
 
       const res = await api.uploadCV(formData);
-      setMessage({ type: 'success', text: res.message || 'CV uploaded successfully!' });
+      const extractionFailed = res.data?.extractionStatus === 'failed';
+      setMessage({
+        type: extractionFailed ? 'error' : 'success',
+        text: res.message || 'CV uploaded successfully!',
+      });
       setFile(null);
       setFileName('');
       setTargetRole('');

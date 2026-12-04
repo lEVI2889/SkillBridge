@@ -64,7 +64,13 @@ export default function CVList({
       const formData = new FormData();
       formData.append('cvFile', file);
       const res = await api.replaceCV(id, formData);
-      if (onNotify) onNotify('success', res.message || 'CV file replaced.');
+      const extractionFailed = res.data?.extractionStatus === 'failed';
+      if (onNotify) {
+        onNotify(
+          extractionFailed ? 'error' : 'success',
+          res.message || 'CV file replaced.'
+        );
+      }
       await onRefresh(id);
     } catch (err) {
       if (onNotify) onNotify('error', err.message || 'Failed to replace CV.');
@@ -176,6 +182,11 @@ export default function CVList({
                         <span className="px-2 py-0.5 rounded-full bg-light-surface-container-high font-mono text-label-sm text-light-on-surface-variant">
                           v{cv.version || 1}
                         </span>
+                        {cv.extractionStatus === 'failed' && (
+                          <span className="px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-sm">
+                            Extraction failed
+                          </span>
+                        )}
                       </div>
                     )}
 
