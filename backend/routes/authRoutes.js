@@ -26,6 +26,13 @@ const DEV_PERSONAS = [
     email: 'arif.learner@skillbridge.local',
     company: '',
   },
+  {
+    id: '640000000000000000000004',
+    role: 'learner',
+    name: 'Nusrat Jahan (Learner)',
+    email: 'nusrat.learner@skillbridge.local',
+    company: '',
+  },
 ];
 
 function guardDevAuth(req, res, next) {

@@ -5,6 +5,7 @@ import { HomepageNavbar, WorkspaceNavbar } from './components/Navbar';
 import { RoleSwitcherModal } from './components/RoleSwitcherModal';
 import HomepagePage from './pages/HomepagePage';
 import RecruiterJobsPage from './pages/RecruiterJobsPage';
+import CVManagerPage from './pages/CVManagerPage';
 import PendingModulePage from './pages/PendingModulePage';
 
 function AppShell() {
@@ -44,8 +45,12 @@ function AppShell() {
       setStoredAuth(res.token, res.user);
       setAuth({ token: res.token, user: res.user });
       setIsRoleModalOpen(false);
-      if (isHome && res.user.role === 'recruiter') {
-        navigate('/recruiter/jobs');
+      if (isHome) {
+        if (res.user.role === 'recruiter') {
+          navigate('/recruiter/jobs');
+        } else if (res.user.role === 'learner') {
+          navigate('/cv');
+        }
       }
       return res.user;
     } catch (err) {
@@ -121,7 +126,17 @@ function AppShell() {
             />
           }
         />
-        <Route path="/cv" element={<PendingModulePage moduleKey="cv" />} />
+        <Route
+          path="/cv"
+          element={
+            <CVManagerPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
         <Route path="/courses" element={<PendingModulePage moduleKey="courses" />} />
         <Route path="/forum" element={<PendingModulePage moduleKey="forum" />} />
         <Route path="*" element={<Navigate to="/" replace />} />

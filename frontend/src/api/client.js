@@ -26,7 +26,8 @@ export function clearStoredAuth() {
 }
 
 async function request(path, { method = 'GET', body, token } = {}) {
-  const headers = { 'Content-Type': 'application/json' };
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+  const headers = isFormData ? {} : { 'Content-Type': 'application/json' };
   const activeToken = token !== undefined ? token : getStoredAuth().token;
   if (activeToken) {
     headers.Authorization = `Bearer ${activeToken}`;
@@ -35,7 +36,7 @@ async function request(path, { method = 'GET', body, token } = {}) {
   const res = await fetch(`${API_BASE}${path}`, {
     method,
     headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: body !== undefined ? (isFormData ? body : JSON.stringify(body)) : undefined,
   });
 
   const data = await res.json().catch(() => ({}));
@@ -46,6 +47,23 @@ async function request(path, { method = 'GET', body, token } = {}) {
     throw err;
   }
   return data;
+}
+
+async function fetchBlob(path, { token } = {}) {
+  const headers = {};
+  const activeToken = token !== undefined ? token : getStoredAuth().token;
+  if (activeToken) {
+    headers.Authorization = `Bearer ${activeToken}`;
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, { headers });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    const err = new Error(data.message || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return res.blob();
 }
 
 export const api = {
@@ -60,4 +78,24 @@ export const api = {
   closeJob: (id) => request(`/api/jobs/${id}/close`, { method: 'PATCH' }),
   reopenJob: (id, payload) => request(`/api/jobs/${id}/reopen`, { method: 'PATCH', body: payload }),
   deleteJob: (id) => request(`/api/jobs/${id}`, { method: 'DELETE' }),
+
+  // CV Upload & Management (/api/cv)
+  listCVs: () => request('/api/cv'),
+  getCV: (id) => request(`/api/cv/${id}`),
+  uploadCV: (formData) => request('/api/cv/upload', { method: 'POST', body: formData }),
+  renameCV: (id, fileName) =>
+    request(`/api/cv/${id}/rename`, { method: 'PUT', body: { fileName } }),
+  replaceCV: (id, formData) => request(`/api/cv/${id}/replace`, { method: 'PUT', body: formData }),
+  deleteCV: (id) => request(`/api/cv/${id}`, { method: 'DELETE' }),
+  setActiveCV: (id) => request(`/api/cv/${id}/set-active`, { method: 'PUT' }),
+  setTargetRole: (id, targetRole) =>
+    request(`/api/cv/${id}/target-role`, { method: 'PUT', body: { targetRole } }),
+  addCVSkill: (id, payload) =>
+    request(`/api/cv/${id}/skills`, { method: 'POST', body: payload }),
+  editCVSkill: (id, skillId, payload) =>
+    request(`/api/cv/${id}/skills/${skillId}`, { method: 'PUT', body: payload }),
+  deleteCVSkill: (id, skillId) =>
+    request(`/api/cv/${id}/skills/${skillId}`, { method: 'DELETE' }),
+  getCVFileBlob: (id, download = false) =>
+    fetchBlob(`/api/cv/${id}/file${download ? '?download=1' : ''}`),
 };

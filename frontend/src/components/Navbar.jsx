@@ -93,6 +93,12 @@ export function HomepageNavbar({
           >
             Recruiter Workspace
           </Link>
+          <Link
+            to="/cv"
+            className="font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
+          >
+            CV Manager
+          </Link>
         </nav>
 
         <div className="flex items-center gap-3">
@@ -222,6 +228,13 @@ export function HomepageNavbar({
             >
               Recruiter Workspace
             </Link>
+            <Link
+              to="/cv"
+              onClick={() => setMobileMenuOpen(false)}
+              className="py-1 font-label text-label-lg text-coral-accent"
+            >
+              CV Manager
+            </Link>
             <button
               type="button"
               onClick={onToggleMotion}
@@ -265,7 +278,7 @@ export function HomepageNavbar({
 
 const WORKSPACE_TABS = [
   { to: '/recruiter/jobs', label: 'Job Posts', mobileLabel: 'Job Posts', status: 'live' },
-  { to: '/cv', label: 'CV Management', mobileLabel: 'CVs', status: 'pending' },
+  { to: '/cv', label: 'CV Management', mobileLabel: 'CVs', status: 'live' },
   { to: '/courses', label: 'Course Builder', mobileLabel: 'Courses', status: 'pending' },
   { to: '/forum', label: 'Forum', mobileLabel: 'Forum', status: 'pending' },
 ];

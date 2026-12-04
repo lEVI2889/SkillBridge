@@ -24,6 +24,11 @@ frontend/dist/
 .DS_Store
 **/.DS_Store
 
+# Private CV uploads
+backend/private_uploads/
+backend/uploads/
+!backend/private_uploads/.gitkeep
+
 # Local non-project / scratch folders (preserved on disk, untracked in git)
 uuh/
 orchestrator/

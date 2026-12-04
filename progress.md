@@ -1,45 +1,51 @@
-# SkillBridge — Module 1 Integration Checkpoint
+# SkillBridge — Module 1 Integration Checkpoint (with CV Upload & Management)
 
 **Author:** Abu Musa Rohan (Member-2)  
 **Date:** 2026-12-05  
 **Integration Branch:** `integration/module-1`  
-**Base Branch / Commit:** `origin/feature/m1-m2-job-posts` (`3de0d88f1357e0877e40f585dc4266f025793d95`)  
-**Design Reference:** `../SkillBridge-UI-Prototype` (Stitch prototype)
+**Previous Checkpoint SHA:** `bcc9093dc9668fccc8aca3e63692549bf0ed87bb` (`bcc9093`, based on `origin/feature/m1-m2-job-posts` @ `3de0d88`)  
+**CV Source Branch / SHA:** `origin/feature/m1-cv-manager` (`dea93b9ca2f0ae2298ef00b59b4a681cc18bb2c4` / `dea93b9`)
 
 ---
 
-## 1. What This Integration Checkpoint Implements
+## 1. Integrated Modules
 
-1. **Stitch Theme, Typography & Motion Shell (`frontend/index.html`, `frontend/src/index.css`):**
-   - Adopted the Stitch midnight-navy / crimson / coral / warm-ivory `@theme` palette, light/dark toggle tokens, `Poppins` / `Montserrat` / `Lato` fonts, and `.hero-gradient`, `.anim-float`, `.anim-float-reverse`, `.anim-dash`, and `.reduce-motion` motion utilities.
-2. **Shared Navigation & Real Dev-Auth Sign-In (`frontend/src/App.jsx`, `frontend/src/components/Navbar.jsx`, `frontend/src/components/RoleSwitcherModal.jsx`):**
-   - `HomepageNavbar` and `WorkspaceNavbar` adapted to React Router (`/`, `/recruiter/jobs`, `/cv`, `/courses`, `/forum`).
-   - All sign-in and persona switches call `POST /api/auth/dev-login` to obtain a real JWT (`req.user`) instead of toggling frontend state.
-3. **Homepage (`/`, `frontend/src/pages/HomepagePage.jsx`, `frontend/src/components/Illustrations.jsx`):**
-   - Adapted the Stitch hero, portrait illustrations, Career Tracks preview, Community Discussions preview, final CTA, and footer.
-   - Wired `#jobs` (`Job Opportunities`) to `GET /api/jobs?status=open` with loading skeletons, empty state, and error + retry states.
-4. **Restyled Recruiter Job Posts (`/recruiter/jobs`, `frontend/src/pages/RecruiterJobsPage.jsx`, `frontend/src/components/JobPostForm.jsx`, `frontend/src/components/SkillSelector.jsx`):**
-   - Adapted the Stitch split workspace (`lg:grid-cols-12`): desktop table + mobile card stack on the left, create/edit form on the right.
-   - Preserved real API calls, BDT `salaryMin`/`salaryMax` & deadline validation, separate required & nice-to-have `Skill` selectors, `403` recruiter role & ownership enforcement, and full create/edit/close/reopen/delete lifecycle.
-5. **Pending Module Routes (`/cv`, `/courses`, `/forum`, `frontend/src/pages/PendingModulePage.jsx`):**
-   - Shows a clear pending integration state for CV Management, Course Builder, and Discussion Forum until those teammate branches are merged.
+1. **Homepage `/` & Recruiter Job Posts `/recruiter/jobs` (from `bcc9093`):**
+   - Stitch shell, theme/motion tokens, live `#jobs` fed by `GET /api/jobs`, and restyled Recruiter Job Posts workspace.
+2. **CV Upload & Management `/cv` (integrated from `origin/feature/m1-cv-manager` @ `dea93b9`):**
+   - Integrated `CV` model (`backend/models/CV.js`), Multer upload middleware (`backend/middleware/upload.js`), PDF/DOCX text extraction & CRUD handlers (`backend/controllers/cvController.js`), and `/api/cv` routes (`backend/routes/cvRoutes.js`) into the single Express server (`backend/app.js`).
+   - Built Stitch-styled CV Manager UI (`CVManagerPage.jsx`, `CVUpload.jsx`, `CVList.jsx`, `CVDetail.jsx`, `SkillTagManager.jsx`) on `/cv` using the shared router, theme, and authenticated `client.js` (relative `/api/cv` URLs, `FormData` without manual `Content-Type`, and automatic CV state reset on sign-out or persona switch).
+3. **Pending Placeholders (`/courses`, `/forum`):**
+   - Kept `PendingModulePage` in place for Course Builder and Discussion Forum.
 
 ---
 
-## 2. Verification Results (Run in This Integration Round)
+## 2. Intentional Changes from CV Branch (`dea93b9`)
 
-- **Backend test suite:** `npm --prefix backend test` passed **15/15** tests (`jobPost.test.js`: 11/11, `skill.test.js`: 4/4).
-- **Frontend production build:** `npm --prefix frontend run build` exited `0` (`vite build`, 1,698 modules transformed in 874ms).
-- **Browser E2E & responsive verification (`http://localhost:5173`):**
-  - **Desktop (`1280x800`):** Verified `/` hero, 6 portrait illustrations, empty & live `#jobs` fed by `GET /api/jobs`, dev-auth login via modal, inline salary validation (`400`), creating a post with seeded skills (`React`, `Node.js`, `Docker`), editing, closing, reopening, and `/cv` pending state.
-  - **Mobile (`390x844`):** Verified mobile navbar menu, zero horizontal overflow (`390px`), mobile job card stack, and deleting a post (`Delete` -> `Confirm Delete`).
-  - **Errors:** Zero console/runtime errors; only expected `400` validation response during the invalid-salary check.
+- **Shared Bearer Auth & Learner Ownership:** Removed the hardcoded `'user_naim'` default and queries; all `/api/cv` routes require `requireAuth` and `requireRole('learner')`, and every single-CV operation enforces `cv.userId === req.user.id` (`403 Forbidden` on cross-learner access).
+- **Private File Storage & Serving:** Removed public `express.static('/uploads', ...)`; files are stored in private `backend/private_uploads/` (ignored by Git) and streamed only through `GET /api/cv/:id/file` after auth, role, ownership, and path-containment checks.
+- **Dev Persona Added for Cross-Learner Testing:** Added `Nusrat Jahan (Learner)` (`640000000000000000000004`) to `DEV_PERSONAS` in `backend/routes/authRoutes.js` (disabled when `NODE_ENV=production`).
+- **Frontend Client Alignment:** Used shared `fetch` client (`frontend/src/api/client.js`) and `lucide-react` instead of adding `axios` or `react-icons`.
 
 ---
 
-## 3. Open Items & Blockers
+## 3. Verification Results
 
-1. **Persistent MongoDB (Open):** `mongod` is not installed locally; local verification ran against `mongodb-memory-server` (`USE_IN_MEMORY_DB=true`).
-2. **Shared Team Auth (Open):** Uses local-only `/api/auth/dev-login` until the team's `User` registration/login module is merged.
-3. **Teammate Module 1 Merges (Pending):** CV Management (`feature/m1-cv-manager`), Course Builder (`feature/m1-m3-course-creation`), and Forum (`Module1-Feature4-Community_Discussions`) are not merged yet and currently render `PendingModulePage`.
-4. **Linting:** No ESLint script is configured in `backend/` or `frontend/`.
+- **Backend test suite (`npm --prefix backend test`):** **19/19** passed across 3 suites:
+  - `backend/tests/cv.test.js`: **4/4** passed (anonymous `401`, recruiter `403` with zero orphan files, synthetic PDF/DOCX upload + `mammoth` text extraction + private `/api/cv/:id/file` download + public `/uploads` `404`, second-learner `403` isolation across all endpoints, rename/replace/set-active/target-role/skill CRUD/delete with active promotion). Note: `pdf-parse` logged `bad XRef entry` on the minimal synthetic PDF fixture and fell back cleanly to the extraction fallback message, while `mammoth` extracted real text from the synthetic `.docx` fixtures.
+  - `backend/tests/jobPost.test.js`: **11/11** passed.
+  - `backend/tests/skill.test.js`: **4/4** passed.
+- **Frontend production build (`npm --prefix frontend run build`):** Exited `0` (`vite build`, 1,703 modules transformed in 886ms).
+- **Browser E2E & smoke verification (`http://localhost:5173`):**
+  - `/cv`: Signed in as `Arif Hasan (Learner)`, uploaded `synthetic_cv_v1.docx` and `synthetic_cv_v2.docx` (verified extracted text), renamed, set active, saved target role, added/edited/removed skills, downloaded private file via authenticated `/api/cv/:id/file?download=1` (`200`), replaced file (`v3` + updated extracted text), switched to `Nusrat Jahan (Learner)` (verified immediate clear & `My CVs (0)` isolation), switched back and deleted both CVs.
+  - `/recruiter/jobs`: Switched to `Abu Musa Rohan (Recruiter)`, created `Smoke Test React Role` with `React` required skill, verified it appeared, and deleted it cleanly.
+  - `/courses` & `/forum`: Confirmed both still render `Pending Integration`.
+  - Zero console errors and zero failed network requests observed.
+
+---
+
+## 4. Remaining Integration Items
+
+1. **Course Builder (`feature/m1-m3-course-creation`) & Discussion Forum (`Module1-Feature4-Community_Discussions`)** remain to be integrated into `/courses` and `/forum`.
+2. **Persistent MongoDB (`MONGODB_URI`)** and **shared team `User` + Auth** integration remain open.
+3. **Linting:** No ESLint script is configured in `backend/` or `frontend/`.
