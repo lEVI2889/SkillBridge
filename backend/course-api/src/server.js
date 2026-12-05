@@ -9,10 +9,10 @@ const { expirePendingPayments } = require("./controllers/paymentController");
 
 const app = express();
 app.use(helmet());
-const allowedOrigins = new Set([process.env.CLIENT_URL || "http://localhost:5173"]);
+const allowedOrigins = new Set([process.env.COURSE_CLIENT_URL || "http://localhost:5174"]);
 if (process.env.NODE_ENV !== "production") {
-  allowedOrigins.add("http://localhost:5173");
-  allowedOrigins.add("http://127.0.0.1:5173");
+  allowedOrigins.add("http://localhost:5174");
+  allowedOrigins.add("http://127.0.0.1:5174");
 }
 app.use(cors({
   origin(origin, callback) {
@@ -33,7 +33,7 @@ app.use("/api/uploads", require("./routes/uploadRoutes"));
 app.use(notFound);
 app.use(errorHandler);
 
-const port = Number(process.env.PORT || 5000);
+const port = Number(process.env.COURSE_API_PORT || 5001);
 async function start() {
   if (!process.env.MONGODB_URI) throw new Error("MONGODB_URI is required.");
   if (!process.env.JWT_SECRET) throw new Error("JWT_SECRET is required.");
