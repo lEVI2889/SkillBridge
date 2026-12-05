@@ -235,6 +235,16 @@ exports.replaceCV = async (req, res, next) => {
     const fileType = path.extname(req.file.originalname).slice(1).toLowerCase();
     const extraction = await extractText(req.file.path, fileType);
 
+    if (extraction.extractionStatus === 'failed') {
+      cleanupUploadedFile(req.file);
+      return res.status(400).json({
+        success: false,
+        message: 'Replacement file could not be parsed. Original CV preserved.',
+        extractionStatus: 'failed',
+        extractionError: extraction.extractionError,
+      });
+    }
+
     cv.originalName = req.file.originalname;
     cv.filePath = req.file.path;
     cv.storedFileName = req.file.filename;

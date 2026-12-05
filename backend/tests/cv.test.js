@@ -418,6 +418,44 @@ describe('CV Upload & Management API (Auth, Ownership, Private Storage & Lifecyc
     const intactBuf = Buffer.from(await intactFileRes.arrayBuffer());
     assert.equal(Buffer.compare(intactBuf, expectedCurrentBytes), 0);
 
+    // Failed extraction during replacement must reject with 400, clean up rejected file,
+    // and preserve original CV record and downloadable file
+    const corruptReplaceRes = await apiUpload(`/api/cv/${learner1PdfId}/replace`, {
+      method: 'PUT',
+      token: learner1Token,
+      filename: 'corrupt_replace.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.4\ncorrupt-not-valid', 'utf8'),
+    });
+    assert.equal(corruptReplaceRes.status, 400);
+    assert.equal(corruptReplaceRes.data.extractionStatus, 'failed');
+    assert.equal(fs.readdirSync(tempUploadDir).length, filesCountBeforeFail);
+
+    const afterCorruptDetail = await apiJson(`/api/cv/${learner1PdfId}`, { token: learner1Token });
+    assert.equal(afterCorruptDetail.status, 200);
+    assert.equal(afterCorruptDetail.data.data.version, 3);
+    assert.equal(afterCorruptDetail.data.data.originalName, 'replaced_cv.docx');
+
+    const afterCorruptFileRes = await fetch(`${baseUrl}/api/cv/${learner1PdfId}/file`, {
+      headers: { Authorization: `Bearer ${learner1Token}` },
+    });
+    assert.equal(afterCorruptFileRes.status, 200);
+    assert.equal(Buffer.compare(Buffer.from(await afterCorruptFileRes.arrayBuffer()), expectedCurrentBytes), 0);
+
+    // Readable PDF with no selectable text (empty) should still replace cleanly
+    const emptyTextPdfBuf = createSyntheticPdfBuffer('');
+    const emptyReplaceRes = await apiUpload(`/api/cv/${learner1PdfId}/replace`, {
+      method: 'PUT',
+      token: learner1Token,
+      filename: 'empty_text.pdf',
+      mimeType: 'application/pdf',
+      buffer: emptyTextPdfBuf,
+    });
+    assert.equal(emptyReplaceRes.status, 200);
+    assert.equal(emptyReplaceRes.data.data.version, 4);
+    assert.equal(emptyReplaceRes.data.data.extractionStatus, 'empty');
+    assert.equal(emptyReplaceRes.data.data.extractedText, '');
+
     const activeRes = await apiJson(`/api/cv/${learner1DocxId}/set-active`, {
       method: 'PUT',
       token: learner1Token,
