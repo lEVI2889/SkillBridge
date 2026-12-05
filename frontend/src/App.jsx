@@ -9,6 +9,7 @@ import CVManagerPage from './pages/CVManagerPage';
 import ForumPage from './pages/ForumPage';
 import InstructorCoursesPage from './pages/courses/InstructorCoursesPage';
 import InstructorCourseEditorPage from './pages/courses/InstructorCourseEditorPage';
+import AdminApprovalsPage from './pages/courses/AdminApprovalsPage';
 import PendingModulePage from './pages/PendingModulePage';
 
 function AppShell() {
@@ -171,6 +172,17 @@ function AppShell() {
           path="/instructor/courses/:id/edit"
           element={
             <InstructorCourseEditorPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
+        <Route
+          path="/admin/courses/approvals"
+          element={
+            <AdminApprovalsPage
               auth={auth}
               devPersonas={devPersonas}
               onSelectPersona={handleSelectPersona}
