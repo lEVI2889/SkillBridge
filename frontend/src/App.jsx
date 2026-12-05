@@ -10,6 +10,8 @@ import ForumPage from './pages/ForumPage';
 import InstructorCoursesPage from './pages/courses/InstructorCoursesPage';
 import InstructorCourseEditorPage from './pages/courses/InstructorCourseEditorPage';
 import AdminApprovalsPage from './pages/courses/AdminApprovalsPage';
+import CoursesCatalogPage from './pages/courses/CoursesCatalogPage';
+import CourseDetailPage from './pages/courses/CourseDetailPage';
 import PendingModulePage from './pages/PendingModulePage';
 
 function AppShell() {
@@ -145,7 +147,8 @@ function AppShell() {
             />
           }
         />
-        <Route path="/courses" element={<PendingModulePage moduleKey="courses" />} />
+        <Route path="/courses" element={<CoursesCatalogPage auth={auth} />} />
+        <Route path="/courses/:id" element={<CourseDetailPage />} />
         <Route
           path="/instructor/courses"
           element={
