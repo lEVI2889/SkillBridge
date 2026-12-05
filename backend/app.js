@@ -64,6 +64,12 @@ app.use((err, req, res, next) => {
       message: err.message,
     });
   }
+  if (err && err.type === 'entity.too.large') {
+    return res.status(413).json({ message: 'Request payload exceeds the maximum allowed size.' });
+  }
+  if (err && err.type === 'entity.parse.failed') {
+    return res.status(400).json({ message: 'Malformed JSON request body.' });
+  }
   if (err && err.name === 'ValidationError') {
     return res.status(400).json({
       message: err.message || 'Validation failed.',

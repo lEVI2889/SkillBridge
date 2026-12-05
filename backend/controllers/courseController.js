@@ -22,13 +22,112 @@ function courseFields(body) {
   return { title, description, level, skills, thumbnailUrl, price, isFree, sections };
 }
 
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function validateSectionsStructure(sections) {
+  if (!Array.isArray(sections)) {
+    const error = new Error('Sections must be an array.');
+    error.status = 400;
+    throw error;
+  }
+
+  const issues = [];
+  for (const [sectionIndex, section] of sections.entries()) {
+    const sectionLabel = `Section ${sectionIndex + 1}`;
+    if (!isPlainObject(section)) {
+      issues.push(`${sectionLabel} must be a non-null object.`);
+      continue;
+    }
+    if (section.title !== undefined && typeof section.title !== 'string') {
+      issues.push(`${sectionLabel} title must be a string.`);
+    }
+    if (
+      section.order !== undefined &&
+      (typeof section.order !== 'number' || !Number.isFinite(section.order) || section.order < 0)
+    ) {
+      issues.push(`${sectionLabel} order must be a non-negative number.`);
+    }
+    if (section.lessons !== undefined && !Array.isArray(section.lessons)) {
+      issues.push(`${sectionLabel} lessons must be an array.`);
+      continue;
+    }
+
+    for (const [lessonIndex, lesson] of (section.lessons || []).entries()) {
+      const lessonLabel = `${sectionLabel}, lesson ${lessonIndex + 1}`;
+      if (!isPlainObject(lesson)) {
+        issues.push(`${lessonLabel} must be a non-null object.`);
+        continue;
+      }
+      if (lesson.title !== undefined && typeof lesson.title !== 'string') {
+        issues.push(`${lessonLabel} title must be a string.`);
+      }
+      if (
+        lesson.type !== undefined &&
+        (typeof lesson.type !== 'string' ||
+          !['video', 'text', 'attachments'].includes(lesson.type))
+      ) {
+        issues.push(`${lessonLabel} type must be video, text, or attachments.`);
+      }
+      if (lesson.videoUrl !== undefined && typeof lesson.videoUrl !== 'string') {
+        issues.push(`${lessonLabel} videoUrl must be a string.`);
+      }
+      if (lesson.textContent !== undefined && typeof lesson.textContent !== 'string') {
+        issues.push(`${lessonLabel} textContent must be a string.`);
+      }
+      if (
+        lesson.order !== undefined &&
+        (typeof lesson.order !== 'number' || !Number.isFinite(lesson.order) || lesson.order < 0)
+      ) {
+        issues.push(`${lessonLabel} order must be a non-negative number.`);
+      }
+      if (
+        lesson.durationMinutes !== undefined &&
+        lesson.durationMinutes !== null &&
+        (typeof lesson.durationMinutes !== 'number' ||
+          !Number.isFinite(lesson.durationMinutes) ||
+          lesson.durationMinutes < 0)
+      ) {
+        issues.push(`${lessonLabel} durationMinutes must be a non-negative number.`);
+      }
+      if (lesson.attachments !== undefined) {
+        if (!Array.isArray(lesson.attachments)) {
+          issues.push(`${lessonLabel} attachments must be an array.`);
+        } else {
+          for (const [attIndex, attachment] of lesson.attachments.entries()) {
+            const attLabel = `${lessonLabel}, attachment ${attIndex + 1}`;
+            if (!isPlainObject(attachment)) {
+              issues.push(`${attLabel} must be a non-null object.`);
+              continue;
+            }
+            if (attachment.name !== undefined && typeof attachment.name !== 'string') {
+              issues.push(`${attLabel} name must be a string.`);
+            }
+            if (attachment.url !== undefined && typeof attachment.url !== 'string') {
+              issues.push(`${attLabel} URL must be a string.`);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (issues.length) {
+    const error = new Error(issues.join(' '));
+    error.status = 400;
+    throw error;
+  }
+}
+
 /**
  * Validate any non-empty URL fields supplied inside draft or submitted lessons so
  * unsafe protocols (e.g. javascript:, data:) are never persisted even in drafts.
  */
 function validateLessonUrls(sections = []) {
+  validateSectionsStructure(sections);
   const issues = [];
-  for (const [sectionIndex, section] of (sections || []).entries()) {
+  for (const [sectionIndex, section] of sections.entries()) {
     for (const [lessonIndex, lesson] of (section.lessons || []).entries()) {
       const location = `Section ${sectionIndex + 1}, lesson ${lessonIndex + 1}`;
       if (typeof lesson.videoUrl === 'string' && lesson.videoUrl.trim()) {
@@ -362,25 +461,46 @@ async function review(req, res) {
     return res.status(400).json({ message: 'A rejection reason is required.' });
   }
 
-  const course = await Course.findOne({ _id: req.params.id, status: 'pending' });
-  if (!course) {
-    return res.status(404).json({ message: 'Pending course not found.' });
+  const existing = await Course.findById(req.params.id);
+  if (!existing) {
+    return res.status(404).json({ message: 'Course not found.' });
+  }
+  if (existing.status !== 'pending') {
+    return res.status(409).json({
+      message: `Only pending courses can be reviewed (current status: ${existing.status}).`,
+    });
   }
 
-  if (decision === 'approve') {
-    const now = new Date();
-    course.status = 'approved';
-    course.rejectionReason = '';
-    course.approvedAt = course.approvedAt || now;
-    course.publishedAt = course.publishedAt || now;
-    course.publishedSnapshot = buildPublishedSnapshot(course);
-  } else {
-    course.status = 'rejected';
-    course.rejectionReason = String(reason).trim();
+  const now = new Date();
+  const updateFields =
+    decision === 'approve'
+      ? {
+          status: 'approved',
+          rejectionReason: '',
+          approvedAt: existing.approvedAt || now,
+          publishedAt: existing.publishedAt || now,
+          publishedSnapshot: buildPublishedSnapshot({
+            ...(existing.toObject ? existing.toObject() : existing),
+            approvedAt: existing.approvedAt || now,
+            publishedAt: existing.publishedAt || now,
+          }),
+        }
+      : {
+          status: 'rejected',
+          rejectionReason: String(reason).trim(),
+        };
+
+  // Atomic pending->reviewed guard prevents concurrent or duplicate admin review races.
+  const updated = await Course.findOneAndUpdate(
+    { _id: req.params.id, status: 'pending' },
+    { $set: updateFields },
+    { new: true, runValidators: true }
+  );
+  if (!updated) {
+    return res.status(409).json({ message: 'Course was already reviewed by another request.' });
   }
 
-  await course.save();
-  return res.json({ course: serializeCourse(course) });
+  return res.json({ course: serializeCourse(updated) });
 }
 
 async function learnerContent(req, res) {
@@ -436,6 +556,7 @@ module.exports = {
   review,
   learnerContent,
   validateSubmissionContent,
+  validateSectionsStructure,
   validateLessonUrls,
   isValidHttpUrl,
 };
