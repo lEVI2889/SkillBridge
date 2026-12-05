@@ -6,6 +6,7 @@ import { RoleSwitcherModal } from './components/RoleSwitcherModal';
 import HomepagePage from './pages/HomepagePage';
 import RecruiterJobsPage from './pages/RecruiterJobsPage';
 import CVManagerPage from './pages/CVManagerPage';
+import ForumPage from './pages/ForumPage';
 import PendingModulePage from './pages/PendingModulePage';
 
 function AppShell() {
@@ -50,6 +51,8 @@ function AppShell() {
           navigate('/recruiter/jobs');
         } else if (res.user.role === 'learner') {
           navigate('/cv');
+        } else if (res.user.role === 'instructor') {
+          navigate('/forum');
         }
       }
       return res.user;
@@ -138,7 +141,30 @@ function AppShell() {
           }
         />
         <Route path="/courses" element={<PendingModulePage moduleKey="courses" />} />
-        <Route path="/forum" element={<PendingModulePage moduleKey="forum" />} />
+        <Route
+          path="/forum"
+          element={
+            <ForumPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+              onOpenRoleModal={() => setIsRoleModalOpen(true)}
+            />
+          }
+        />
+        <Route
+          path="/forum/:threadId"
+          element={
+            <ForumPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+              onOpenRoleModal={() => setIsRoleModalOpen(true)}
+            />
+          }
+        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
 

@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { ArrowRight, Briefcase, FileUser, LogOut, ShieldAlert, X } from 'lucide-react';
+import { ArrowRight, Award, Briefcase, FileUser, LogOut, ShieldAlert, X } from 'lucide-react';
 
 export function RoleSwitcherModal({
   isOpen,
@@ -85,8 +85,12 @@ export function RoleSwitcherModal({
           <div className="grid grid-cols-1 gap-3">
             {devPersonas.map((persona) => {
               const isSelected = authUser?.id === persona.id;
-              const isRecruiter = persona.role === 'recruiter';
-              const Icon = isRecruiter ? Briefcase : FileUser;
+              const Icon =
+                persona.role === 'recruiter'
+                  ? Briefcase
+                  : persona.role === 'instructor'
+                  ? Award
+                  : FileUser;
 
               return (
                 <button

@@ -102,4 +102,52 @@ export const api = {
     request(`/api/cv/${id}/skills/${skillId}`, { ...opts, method: 'DELETE' }),
   getCVFileBlob: (id, download = false, opts = {}) =>
     fetchBlob(`/api/cv/${id}/file${download ? '?download=1' : ''}`, opts),
+
+  // Discussions / Community Forum
+  getDiscussionMeta: (opts = {}) => request('/api/discussions/meta', opts),
+  resetDiscussionDemo: (opts = {}) =>
+    request('/api/discussions/dev/reset', { ...opts, method: 'POST' }),
+  listThreads: (params = {}, opts = {}) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value).trim() !== '') {
+        query.set(key, String(value));
+      }
+    });
+    const qs = query.toString();
+    return request(`/api/discussions/threads${qs ? `?${qs}` : ''}`, opts);
+  },
+  createThread: (payload, opts = {}) =>
+    request('/api/discussions/threads', { ...opts, method: 'POST', body: payload }),
+  getThreadDetail: (id, opts = {}) => request(`/api/discussions/threads/${id}`, opts),
+  updateThread: (id, payload, opts = {}) =>
+    request(`/api/discussions/threads/${id}`, { ...opts, method: 'PATCH', body: payload }),
+  deleteThread: (id, opts = {}) =>
+    request(`/api/discussions/threads/${id}`, { ...opts, method: 'DELETE' }),
+  toggleAcceptedAnswer: (threadId, replyId, opts = {}) =>
+    request(`/api/discussions/threads/${threadId}/accept`, {
+      ...opts,
+      method: 'PATCH',
+      body: { replyId },
+    }),
+  createReply: (threadId, body, opts = {}) =>
+    request(`/api/discussions/threads/${threadId}/replies`, {
+      ...opts,
+      method: 'POST',
+      body: { body },
+    }),
+  updateReply: (replyId, body, opts = {}) =>
+    request(`/api/discussions/replies/${replyId}`, {
+      ...opts,
+      method: 'PATCH',
+      body: { body },
+    }),
+  deleteReply: (replyId, opts = {}) =>
+    request(`/api/discussions/replies/${replyId}`, { ...opts, method: 'DELETE' }),
+  toggleDiscussionVote: (targetType, targetId, opts = {}) =>
+    request('/api/discussions/votes/toggle', {
+      ...opts,
+      method: 'POST',
+      body: { targetType, targetId },
+    }),
 };

@@ -5,6 +5,7 @@ const authRoutes = require('./routes/authRoutes');
 const skillRoutes = require('./routes/skillRoutes');
 const jobPostRoutes = require('./routes/jobPostRoutes');
 const cvRoutes = require('./routes/cvRoutes');
+const discussionRoutes = require('./modules/discussions/routes/discussion.routes');
 const { isDevAuthEnabled } = require('./middleware/auth');
 
 const app = express();
@@ -29,6 +30,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/skills', skillRoutes);
 app.use('/api/jobs', jobPostRoutes);
 app.use('/api/cv', cvRoutes);
+app.use('/api/discussions', discussionRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ message: `Route not found: ${req.method} ${req.originalUrl}` });

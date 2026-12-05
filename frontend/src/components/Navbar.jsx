@@ -99,6 +99,12 @@ export function HomepageNavbar({
           >
             CV Manager
           </Link>
+          <Link
+            to="/forum"
+            className="font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
+          >
+            Forum
+          </Link>
         </nav>
 
         <div className="flex items-center gap-3">
@@ -280,7 +286,7 @@ const WORKSPACE_TABS = [
   { to: '/recruiter/jobs', label: 'Job Posts', mobileLabel: 'Job Posts', status: 'live' },
   { to: '/cv', label: 'CV Management', mobileLabel: 'CVs', status: 'live' },
   { to: '/courses', label: 'Course Builder', mobileLabel: 'Courses', status: 'pending' },
-  { to: '/forum', label: 'Forum', mobileLabel: 'Forum', status: 'pending' },
+  { to: '/forum', label: 'Forum', mobileLabel: 'Forum', status: 'live' },
 ];
 
 export function WorkspaceNavbar({
@@ -322,7 +328,9 @@ export function WorkspaceNavbar({
 
         <nav aria-label="Workspace navigation" className="flex items-center gap-1">
           {WORKSPACE_TABS.map((tab) => {
-            const isActive = location.pathname === tab.to;
+            const isActive =
+              location.pathname === tab.to ||
+              (tab.to === '/forum' && location.pathname.startsWith('/forum/'));
             return (
               <Link
                 key={tab.to}
@@ -448,7 +456,9 @@ export function WorkspaceNavbar({
 
         <nav aria-label="Workspace tabs" className="px-4 pb-2 flex items-center gap-2 overflow-x-auto">
           {WORKSPACE_TABS.map((tab) => {
-            const isActive = location.pathname === tab.to;
+            const isActive =
+              location.pathname === tab.to ||
+              (tab.to === '/forum' && location.pathname.startsWith('/forum/'));
             return (
               <Link
                 key={tab.to}

@@ -68,9 +68,47 @@ function requireRole(...allowedRoles) {
   };
 }
 
+/**
+ * Optional auth middleware for public read endpoints that enrich responses
+ * with user-specific state (e.g., hasUpvoted) when a valid Bearer token is provided.
+ */
+function optionalAuth(req, res, next) {
+  const header = req.headers.authorization || '';
+  if (!header) {
+    req.user = null;
+    return next();
+  }
+  if (!header.startsWith('Bearer ')) {
+    return res.status(401).json({ message: 'Invalid authorization header format.' });
+  }
+  const token = header.slice('Bearer '.length).trim();
+  if (!token) {
+    req.user = null;
+    return next();
+  }
+
+  try {
+    const decoded = jwt.verify(token, getJwtSecret());
+    const userId = decoded.id || decoded._id || decoded.sub;
+    if (!userId || !decoded.role) {
+      return res.status(401).json({ message: 'Invalid token payload.' });
+    }
+    req.user = {
+      id: String(userId),
+      role: String(decoded.role),
+      name: decoded.name || '',
+      email: decoded.email || '',
+    };
+    return next();
+  } catch {
+    return res.status(401).json({ message: 'Invalid or expired authentication token.' });
+  }
+}
+
 module.exports = {
   getJwtSecret,
   isDevAuthEnabled,
   requireAuth,
+  optionalAuth,
   requireRole,
 };

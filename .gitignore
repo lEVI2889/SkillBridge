@@ -29,6 +29,10 @@ backend/private_uploads/
 backend/uploads/
 !backend/private_uploads/.gitkeep
 
+# Local runtime Forum JSON store (tests use isolated temp store)
+backend/modules/discussions/store/forum-store.json
+backend/modules/discussions/store/db.json
+
 # Local non-project / scratch folders (preserved on disk, untracked in git)
 uuh/
 orchestrator/
