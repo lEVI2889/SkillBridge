@@ -1,40 +1,5 @@
-# Dependencies
 node_modules/
-backend/node_modules/
-frontend/node_modules/
-
-# Environment & secrets
+client/dist/
 .env
-.env.*
-!.env.example
-backend/.env
-backend/.env.*
-!backend/.env.example
-frontend/.env
-frontend/.env.*
-!frontend/.env.example
-
-# Build outputs
-dist/
-build/
-frontend/dist/
-
-# Logs & OS
-*.log
 .DS_Store
-**/.DS_Store
-
-# Private CV uploads
-backend/private_uploads/
-backend/uploads/
-!backend/private_uploads/.gitkeep
-
-# Local runtime Forum JSON store (tests use isolated temp store)
-backend/modules/discussions/store/forum-store.json
-backend/modules/discussions/store/db.json
-
-# Local non-project / scratch folders (preserved on disk, untracked in git)
-uuh/
-orchestrator/
-*.docx
-.gsd/
+npm-debug.log*
