@@ -12,7 +12,8 @@ import InstructorCourseEditorPage from './pages/courses/InstructorCourseEditorPa
 import AdminApprovalsPage from './pages/courses/AdminApprovalsPage';
 import CoursesCatalogPage from './pages/courses/CoursesCatalogPage';
 import CourseDetailPage from './pages/courses/CourseDetailPage';
-import PendingModulePage from './pages/PendingModulePage';
+import CoursePlayerPage from './pages/courses/CoursePlayerPage';
+import MyLearningPage from './pages/courses/MyLearningPage';
 
 function AppShell() {
   const location = useLocation();
@@ -149,6 +150,28 @@ function AppShell() {
         />
         <Route path="/courses" element={<CoursesCatalogPage auth={auth} />} />
         <Route path="/courses/:id" element={<CourseDetailPage />} />
+        <Route
+          path="/courses/:id/learn"
+          element={
+            <CoursePlayerPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
+        <Route
+          path="/my-learning"
+          element={
+            <MyLearningPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
         <Route
           path="/instructor/courses"
           element={
