@@ -1,7 +1,9 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const { PassThrough } = require('node:stream');
 const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
+const cloudinary = require('../config/cloudinary');
 const { connectDB, disconnectDB } = require('../config/db');
 const { seedSkills } = require('../scripts/seedSkills');
 const { getJwtSecret } = require('../middleware/auth');
@@ -662,5 +664,500 @@ describe('Course Management, Admin Approval & Upload Security API', () => {
     });
     assert.equal(prodLogin.status, 404);
     process.env.NODE_ENV = origEnv;
+  });
+
+  it('19. returns controlled 400/413 errors (never 500) for null sections/lessons, malformed attachments, nested arrays, invalid ObjectIds, and oversized payloads', async () => {
+    const baseValid = {
+      title: 'Edge Case Course Validation',
+      description: 'Testing malformed nested course payloads for safe 400 responses.',
+      level: 'beginner',
+      skills: [seededSkillIds[0]],
+      price: 0,
+      isFree: true,
+    };
+
+    const nullSections = await api('/api/courses', {
+      method: 'POST',
+      token: instructor1Token,
+      body: { ...baseValid, sections: null },
+    });
+    assert.equal(nullSections.status, 400);
+
+    const nullSectionElement = await api('/api/courses', {
+      method: 'POST',
+      token: instructor1Token,
+      body: { ...baseValid, sections: [null] },
+    });
+    assert.equal(nullSectionElement.status, 400);
+
+    const nullLessonsArray = await api('/api/courses', {
+      method: 'POST',
+      token: instructor1Token,
+      body: { ...baseValid, sections: [{ title: 'Sec 1', order: 0, lessons: null }] },
+    });
+    assert.equal(nullLessonsArray.status, 400);
+
+    const nullLessonElement = await api('/api/courses', {
+      method: 'POST',
+      token: instructor1Token,
+      body: { ...baseValid, sections: [{ title: 'Sec 1', order: 0, lessons: [null] }] },
+    });
+    assert.equal(nullLessonElement.status, 400);
+
+    const malformedAttachments = [
+      await api('/api/courses', {
+        method: 'POST',
+        token: instructor1Token,
+        body: {
+          ...baseValid,
+          sections: [
+            {
+              title: 'Sec 1',
+              order: 0,
+              lessons: [{ title: 'L1', type: 'attachments', order: 0, attachments: null }],
+            },
+          ],
+        },
+      }),
+      await api('/api/courses', {
+        method: 'POST',
+        token: instructor1Token,
+        body: {
+          ...baseValid,
+          sections: [
+            {
+              title: 'Sec 1',
+              order: 0,
+              lessons: [{ title: 'L1', type: 'attachments', order: 0, attachments: [null] }],
+            },
+          ],
+        },
+      }),
+      await api('/api/courses', {
+        method: 'POST',
+        token: instructor1Token,
+        body: {
+          ...baseValid,
+          sections: [
+            {
+              title: 'Sec 1',
+              order: 0,
+              lessons: [
+                {
+                  title: 'L1',
+                  type: 'attachments',
+                  order: 0,
+                  attachments: [{ name: { nested: true }, url: 'https://example.com/a.pdf' }],
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    ];
+    for (const res of malformedAttachments) {
+      assert.equal(res.status, 400);
+    }
+
+    const nestedArrays = [
+      await api('/api/courses', {
+        method: 'POST',
+        token: instructor1Token,
+        body: { ...baseValid, sections: [[{ title: 'Nested Array' }]] },
+      }),
+      await api('/api/courses', {
+        method: 'POST',
+        token: instructor1Token,
+        body: { ...baseValid, skills: [[seededSkillIds[0]]], sections: [] },
+      }),
+    ];
+    for (const res of nestedArrays) {
+      assert.equal(res.status, 400);
+    }
+
+    // Invalid ObjectIds across all parameterized endpoints
+    const badIdResponses = await Promise.all([
+      api('/api/courses/not-a-valid-id'),
+      api('/api/courses/not-a-valid-id', {
+        method: 'PUT',
+        token: instructor1Token,
+        body: { ...baseValid, sections: [] },
+      }),
+      api('/api/courses/not-a-valid-id', { method: 'DELETE', token: instructor1Token }),
+      api('/api/courses/not-a-valid-id/submit', { method: 'POST', token: instructor1Token }),
+      api('/api/courses/not-a-valid-id/content', { token: learner1Token }),
+      api('/api/admin/courses/not-a-valid-id/review', {
+        method: 'POST',
+        token: adminToken,
+        body: { decision: 'approve' },
+      }),
+    ]);
+    for (const res of badIdResponses) {
+      assert.equal(res.status, 400);
+    }
+
+    // Malformed JSON syntax -> 400
+    const badJsonRaw = await fetch(`${baseUrl}/api/courses`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${instructor1Token}`,
+      },
+      body: '{"title": "Broken JSON"',
+    });
+    assert.equal(badJsonRaw.status, 400);
+
+    // Oversized description -> 400
+    const longDesc = await api('/api/courses', {
+      method: 'POST',
+      token: instructor1Token,
+      body: { ...baseValid, description: 'A'.repeat(10050), sections: [] },
+    });
+    assert.equal(longDesc.status, 400);
+
+    // Oversized JSON request body (> 2MB limit) -> controlled 413, never 500
+    const hugeBody = JSON.stringify({
+      ...baseValid,
+      sections: [
+        {
+          title: 'Oversized Section',
+          order: 0,
+          lessons: [{ title: 'Big', type: 'text', textContent: 'X'.repeat(2300000), order: 0 }],
+        },
+      ],
+    });
+    const oversizedRaw = await fetch(`${baseUrl}/api/courses`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${instructor1Token}`,
+      },
+      body: hugeBody,
+    });
+    assert.equal(oversizedRaw.status, 413);
+    const oversizedJson = await oversizedRaw.json();
+    assert.ok(oversizedJson.message);
+  });
+
+  it('20. prevents duplicate enrollments, handles concurrent/repeated admin reviews atomically, and preserves approved snapshots across multiple revisions', async () => {
+    await Enrollment.init();
+
+    // Create & submit course v1
+    const v1Create = await api('/api/courses', {
+      method: 'POST',
+      token: instructor1Token,
+      body: {
+        title: 'Multi-Revision Snapshot Course v1',
+        description: 'Testing duplicate enrollment, review races, and multi-revision snapshots.',
+        level: 'beginner',
+        skills: [seededSkillIds[0]],
+        price: 0,
+        isFree: true,
+        sections: [
+          {
+            title: 'Version 1 Section',
+            order: 0,
+            lessons: [
+              {
+                title: 'V1 Lesson',
+                type: 'text',
+                textContent: 'SNAPSHOT_V1_CANONICAL_CONTENT',
+                order: 0,
+                isPreview: false,
+              },
+            ],
+          },
+        ],
+        submitForApproval: true,
+      },
+    });
+    assert.equal(v1Create.status, 201);
+    const courseId = v1Create.data.course._id;
+
+    // Concurrent admin review race: one approve + one reject fired simultaneously
+    const [raceA, raceB] = await Promise.all([
+      api(`/api/admin/courses/${courseId}/review`, {
+        method: 'POST',
+        token: adminToken,
+        body: { decision: 'approve' },
+      }),
+      api(`/api/admin/courses/${courseId}/review`, {
+        method: 'POST',
+        token: adminToken,
+        body: { decision: 'reject', reason: 'Concurrent race reject' },
+      }),
+    ]);
+    const raceStatuses = [raceA.status, raceB.status].sort((a, b) => a - b);
+    assert.deepEqual(raceStatuses, [200, 409]);
+
+    // Ensure v1 ends approved for remaining test steps (if reject won race, re-submit & approve)
+    const afterRace = await Course.findById(courseId);
+    if (afterRace.status !== 'approved') {
+      await api(`/api/courses/${courseId}/submit`, { method: 'POST', token: instructor1Token });
+      const approveAfter = await api(`/api/admin/courses/${courseId}/review`, {
+        method: 'POST',
+        token: adminToken,
+        body: { decision: 'approve' },
+      });
+      assert.equal(approveAfter.status, 200);
+    }
+
+    // Repeated approval & repeated rejection on non-pending course must return 409
+    const repeatApprove = await api(`/api/admin/courses/${courseId}/review`, {
+      method: 'POST',
+      token: adminToken,
+      body: { decision: 'approve' },
+    });
+    assert.equal(repeatApprove.status, 409);
+
+    // Enroll Learner 1 once and verify duplicate enrollment fails with E11000
+    await Enrollment.create({ learner: '640000000000000000000003', course: courseId, status: 'active' });
+    await assert.rejects(
+      () => Enrollment.create({ learner: '640000000000000000000003', course: courseId, status: 'active' }),
+      (err) => err.code === 11000
+    );
+
+    // Revision v2 (pending) -> enrolled still gets v1, unenrolled gets 404
+    const v2Edit = await api(`/api/courses/${courseId}`, {
+      method: 'PUT',
+      token: instructor1Token,
+      body: {
+        title: 'Multi-Revision Snapshot Course v2',
+        description: 'Revision 2 waiting for approval.',
+        level: 'beginner',
+        skills: [seededSkillIds[0]],
+        price: 0,
+        isFree: true,
+        sections: [
+          {
+            title: 'Version 2 Pending',
+            order: 0,
+            lessons: [
+              {
+                title: 'V2 Unapproved',
+                type: 'text',
+                textContent: 'UNAPPROVED_V2_LEAK_CHECK',
+                order: 0,
+                isPreview: false,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    assert.equal(v2Edit.status, 200);
+    assert.equal(v2Edit.data.course.status, 'pending');
+
+    // Admin rejects v2, then repeated rejection returns 409
+    const rejectV2 = await api(`/api/admin/courses/${courseId}/review`, {
+      method: 'POST',
+      token: adminToken,
+      body: { decision: 'reject', reason: 'V2 needs clarification.' },
+    });
+    assert.equal(rejectV2.status, 200);
+
+    const repeatReject = await api(`/api/admin/courses/${courseId}/review`, {
+      method: 'POST',
+      token: adminToken,
+      body: { decision: 'reject', reason: 'Duplicate reject' },
+    });
+    assert.equal(repeatReject.status, 409);
+
+    // Enrolled Learner 1 STILL receives v1 snapshot while course is rejected after v2
+    const enrolledDuringV2Reject = await api(`/api/courses/${courseId}/content`, {
+      token: learner1Token,
+    });
+    assert.equal(enrolledDuringV2Reject.status, 200);
+    assert.ok(JSON.stringify(enrolledDuringV2Reject.data).includes('SNAPSHOT_V1_CANONICAL_CONTENT'));
+    assert.ok(!JSON.stringify(enrolledDuringV2Reject.data).includes('UNAPPROVED_V2_LEAK_CHECK'));
+
+    // Revision v3 edited & submitted (pending) -> enrolled STILL receives v1; unenrolled gets 404
+    const v3Edit = await api(`/api/courses/${courseId}`, {
+      method: 'PUT',
+      token: instructor1Token,
+      body: {
+        title: 'Multi-Revision Snapshot Course v3',
+        description: 'Revision 3 waiting for approval.',
+        level: 'beginner',
+        skills: [seededSkillIds[0]],
+        price: 0,
+        isFree: true,
+        sections: [
+          {
+            title: 'Version 3 Section',
+            order: 0,
+            lessons: [
+              {
+                title: 'V3 Lesson',
+                type: 'text',
+                textContent: 'SNAPSHOT_V3_APPROVED_CONTENT',
+                order: 0,
+                isPreview: false,
+              },
+            ],
+          },
+        ],
+        submitForApproval: true,
+      },
+    });
+    assert.equal(v3Edit.status, 200);
+    assert.equal(v3Edit.data.course.status, 'pending');
+
+    const enrolledDuringV3Pending = await api(`/api/courses/${courseId}/content`, {
+      token: learner1Token,
+    });
+    assert.equal(enrolledDuringV3Pending.status, 200);
+    assert.ok(JSON.stringify(enrolledDuringV3Pending.data).includes('SNAPSHOT_V1_CANONICAL_CONTENT'));
+    assert.ok(!JSON.stringify(enrolledDuringV3Pending.data).includes('SNAPSHOT_V3_APPROVED_CONTENT'));
+
+    const unenrolledDuringV3 = await api(`/api/courses/${courseId}/content`, {
+      token: learner2Token,
+    });
+    assert.equal(unenrolledDuringV3.status, 404);
+
+    // Approve v3 -> snapshot advances to v3; archive -> enrolled learner still sees v3
+    const approveV3 = await api(`/api/admin/courses/${courseId}/review`, {
+      method: 'POST',
+      token: adminToken,
+      body: { decision: 'approve' },
+    });
+    assert.equal(approveV3.status, 200);
+
+    const archiveV3 = await api(`/api/courses/${courseId}`, {
+      method: 'DELETE',
+      token: instructor1Token,
+    });
+    assert.equal(archiveV3.status, 200);
+    assert.equal(archiveV3.data.archived, true);
+
+    const enrolledAfterArchive = await api(`/api/courses/${courseId}/content`, {
+      token: learner1Token,
+    });
+    assert.equal(enrolledAfterArchive.status, 200);
+    assert.equal(enrolledAfterArchive.data.previewOnly, false);
+    assert.ok(JSON.stringify(enrolledAfterArchive.data).includes('SNAPSHOT_V3_APPROVED_CONTENT'));
+  });
+
+  it('21. enforces real byte size, magic bytes, folder isolation, and secret safety on POST /api/uploads/thumbnail and honest signature metadata', async () => {
+    const validPngBytes = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+      0x52,
+    ]);
+    const spoofedHtmlBytes = Buffer.from('<html><script>alert(1)</script></html>', 'utf8');
+    const oversizedPngBytes = Buffer.alloc(5 * 1024 * 1024 + 64, 0);
+    validPngBytes.copy(oversizedPngBytes, 0);
+
+    async function postThumbnail(token, fileBuffer, filename, contentType) {
+      const form = new FormData();
+      if (fileBuffer !== null) {
+        form.append('thumbnail', new Blob([fileBuffer], { type: contentType }), filename);
+      }
+      const headers = {};
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch(`${baseUrl}/api/uploads/thumbnail`, {
+        method: 'POST',
+        headers,
+        body: form,
+      });
+      const data = await res.json().catch(() => ({}));
+      return { status: res.status, data };
+    }
+
+    assert.equal((await postThumbnail('', validPngBytes, 'thumb.png', 'image/png')).status, 401);
+    assert.equal(
+      (await postThumbnail(learner1Token, validPngBytes, 'thumb.png', 'image/png')).status,
+      403
+    );
+    assert.equal((await postThumbnail(instructor1Token, null, '', '')).status, 400);
+
+    // Unsupported MIME type rejected
+    const svgUpload = await postThumbnail(
+      instructor1Token,
+      Buffer.from('<svg></svg>'),
+      'bad.svg',
+      'image/svg+xml'
+    );
+    assert.equal(svgUpload.status, 400);
+
+    // Spoofed PNG MIME with non-image magic bytes rejected
+    const spoofedUpload = await postThumbnail(
+      instructor1Token,
+      spoofedHtmlBytes,
+      'evil.png',
+      'image/png'
+    );
+    assert.equal(spoofedUpload.status, 400);
+    assert.match(spoofedUpload.data.message, /Invalid image content/);
+
+    // Oversized actual upload (> 5MB) rejected at HTTP Multer boundary
+    const oversizedUpload = await postThumbnail(
+      instructor1Token,
+      oversizedPngBytes,
+      'huge.png',
+      'image/png'
+    );
+    assert.equal(oversizedUpload.status, 400);
+
+    // Valid server-proxied Cloudinary upload with stubbed upload_stream verifying folder + zero secret leakage
+    const origCloud = process.env.CLOUDINARY_CLOUD_NAME;
+    const origKey = process.env.CLOUDINARY_API_KEY;
+    const origSecret = process.env.CLOUDINARY_API_SECRET;
+    const origPreset = process.env.CLOUDINARY_UPLOAD_PRESET;
+    const origUploadStream = cloudinary.uploader.upload_stream;
+
+    process.env.CLOUDINARY_CLOUD_NAME = 'skillbridge-test-cloud';
+    process.env.CLOUDINARY_API_KEY = 'public-test-api-key';
+    process.env.CLOUDINARY_API_SECRET = 'super-secret-do-not-expose';
+
+    let capturedOptions = null;
+    cloudinary.uploader.upload_stream = (options, cb) => {
+      capturedOptions = options;
+      const stream = new PassThrough();
+      stream.on('finish', () => {
+        cb(null, {
+          secure_url: `https://res.cloudinary.com/skillbridge-test-cloud/image/upload/${options.folder}/thumb.png`,
+          public_id: `${options.folder}/thumb`,
+          format: 'png',
+          bytes: validPngBytes.length,
+        });
+      });
+      return stream;
+    };
+
+    try {
+      const okUpload = await postThumbnail(instructor1Token, validPngBytes, 'thumb.png', 'image/png');
+      assert.equal(okUpload.status, 201);
+      assert.equal(
+        capturedOptions.folder,
+        'skillbridge/course-thumbnails/640000000000000000000005'
+      );
+      assert.deepEqual(capturedOptions.allowed_formats, ['jpg', 'png', 'jpeg', 'webp']);
+      assert.ok(!JSON.stringify(okUpload.data).includes('super-secret-do-not-expose'));
+      assert.ok(!JSON.stringify(okUpload.data).includes('public-test-api-key'));
+
+      // Direct-upload signature endpoint reports honest size enforcement status
+      delete process.env.CLOUDINARY_UPLOAD_PRESET;
+      const sigNoPreset = await api('/api/uploads/cloudinary-signature', { token: instructor1Token });
+      assert.equal(sigNoPreset.status, 200);
+      assert.equal(sigNoPreset.data.sizeEnforcedServerSide, false);
+      assert.equal(sigNoPreset.data.sizeEnforcedByPreset, false);
+      assert.equal(sigNoPreset.data.recommendedUploadEndpoint, '/api/uploads/thumbnail');
+
+      process.env.CLOUDINARY_UPLOAD_PRESET = 'sb_course_thumb_5mb';
+      const sigWithPreset = await api('/api/uploads/cloudinary-signature', { token: instructor1Token });
+      assert.equal(sigWithPreset.status, 200);
+      assert.equal(sigWithPreset.data.sizeEnforcedByPreset, true);
+      assert.equal(sigWithPreset.data.upload_preset, 'sb_course_thumb_5mb');
+    } finally {
+      cloudinary.uploader.upload_stream = origUploadStream;
+      if (origCloud !== undefined) process.env.CLOUDINARY_CLOUD_NAME = origCloud;
+      else delete process.env.CLOUDINARY_CLOUD_NAME;
+      if (origKey !== undefined) process.env.CLOUDINARY_API_KEY = origKey;
+      else delete process.env.CLOUDINARY_API_KEY;
+      if (origSecret !== undefined) process.env.CLOUDINARY_API_SECRET = origSecret;
+      else delete process.env.CLOUDINARY_API_SECRET;
+      if (origPreset !== undefined) process.env.CLOUDINARY_UPLOAD_PRESET = origPreset;
+      else delete process.env.CLOUDINARY_UPLOAD_PRESET;
+    }
   });
 });
