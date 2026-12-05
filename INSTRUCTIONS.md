@@ -178,12 +178,15 @@ frontend/
 | POST | `/api/courses/:id/submit` | `requireAuth` + `instructor` (owner) | Submit draft/rejected course for admin review |
 | GET | `/api/courses/:id/content` | `requireAuth` + `learner` | Enrolled learners get full content (`previewOnly: false`); unenrolled learners get preview lessons only (`previewOnly: true`) on approved courses |
 | GET | `/api/admin/courses/pending` | `requireAuth` + `admin` | Admin pending course queue (excludes drafts) |
-| POST | `/api/admin/courses/:id/review` | `requireAuth` + `admin` | `{ decision: 'approve' \| 'reject', reason? }` |
-| GET | `/api/uploads/cloudinary-signature` | `requireAuth` + `instructor` | Validate `mimeType` (`image/jpeg`, `image/png`, `image/webp`) & `fileSize` (`<= MAX_FILE_SIZE`, default 5MB) and return signed Cloudinary upload params without exposing `CLOUDINARY_API_SECRET` |
+| POST | `/api/admin/courses/:id/review` | `requireAuth` + `admin` | `{ decision: 'approve' \| 'reject', reason? }` (atomic `pending`-only guard; returns `409` on duplicate/concurrent race) |
+| GET | `/api/uploads/cloudinary-signature` | `requireAuth` + `instructor` | Direct-upload signature (`folder`, `allowed_formats`, optional `CLOUDINARY_UPLOAD_PRESET`; reports `sizeEnforcedServerSide: false` honestly) |
+| POST | `/api/uploads/thumbnail` | `requireAuth` + `instructor` | Multipart `thumbnail` upload with Multer byte limit (`<= MAX_FILE_SIZE`), MIME + binary magic-byte verification (JPEG/PNG/WebP), and server-proxied Cloudinary stream |
 
-### URL, Auth & Environment Conventions
+### URL, Upload & Hardening Conventions (Phase 2.1)
 - **Lesson & Thumbnail URL Validation:** `thumbnailUrl`, `sections[].lessons[].videoUrl`, and `sections[].lessons[].attachments[].url` accept only `http://` and `https://` protocols (rejecting `javascript:`, `data:`, etc., even in drafts).
+- **Strict Nested Payload Validation:** `validateSectionsStructure` ensures `sections`, `lessons`, and `attachments` reject `null` elements, non-array containers, nested arrays (`sections: [[...]]`), and non-string/negative fields with HTTP `400` rather than `500`. Express `entity.too.large` returns `413` and `entity.parse.failed` returns `400`.
+- **Upload Enforcement Limitation:** Direct browser-to-Cloudinary uploads via `GET /api/uploads/cloudinary-signature` enforce `folder` and `allowed_formats` in the HMAC signature, **not** actual uploaded byte size (query `fileSize` is only a client pre-check). For guaranteed byte-size and magic-byte enforcement without relying on a Cloudinary Upload Preset (`CLOUDINARY_UPLOAD_PRESET`), use **`POST /api/uploads/thumbnail`**.
 - **Dev Admin Persona:** `Samira Tasnim (Admin)` (`640000000000000000000006`, `role: 'admin'`) added to `backend/routes/authRoutes.js` (`/api/auth/dev-login`, disabled with `404` when `NODE_ENV === 'production'`).
-- **Environment Variables (`backend/.env.example`):** Optional `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` (endpoint returns `503` cleanly when unconfigured); existing `MAX_FILE_SIZE` (default `5242880`) also governs thumbnail signature limits.
+- **Environment Variables (`backend/.env.example`):** Optional `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `CLOUDINARY_UPLOAD_PRESET` (upload endpoints return `503` cleanly when core keys are unconfigured); existing `MAX_FILE_SIZE` (default `5242880`) enforces `POST /api/uploads/thumbnail` limits.
 - **Testing:** Run `npm --prefix backend test` (`node --test tests/*.test.js` executes `courseModels.test.js` and `courses.test.js` alongside CV, Forum, JobPost, and Skill suites).
 - **Phase 2 Scope Boundaries & Next Phase:** Standalone `frontend/course-app/`, `CareerTrack` CRUD/publish endpoints, `Coupon`, `Subscription`, and `SSLCommerz` payments remain deferred to Phases 3–5.

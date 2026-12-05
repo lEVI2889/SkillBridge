@@ -1,56 +1,44 @@
-# SkillBridge — Course Module Integration Checkpoint (Phase 2: Backend Core Complete)
+# SkillBridge — Course Module Integration Checkpoint (Phase 2.1: Backend Hardening)
 
 **Author:** Abu Musa Rohan (Member-2)  
 **Date:** 2026-12-06  
 **Worktree Path:** `/Users/levi/Desktop/Study/10th Semester/471/SkillBridge-Course-Integration`  
 **Integration Branch:** `integration/course-module`  
-**Base Commit SHA (`origin/main`):** `58e40b8ac78a9582fd9b7976fd587a676bba5b54` (`58e40b8`)  
-**Course Source Branch / SHA:** `origin/instructor-course-create-edit-delete-merge` (`6998b1b090e17b133259fe42bcffd1cbf978a607` / `6998b1b`)
+**Phase 2 Baseline SHA:** `50a14015488a01acd8f602865cef10e19ba6158d`  
+**Origin Base SHA (`origin/main`):** `58e40b8ac78a9582fd9b7976fd587a676bba5b54`  
+**Course Source Branch / SHA:** `origin/instructor-course-create-edit-delete-merge` (`6998b1b090e17b133259fe42bcffd1cbf978a607`)
 
 ---
 
-## 1. Objective
+## 1. Phase 2.1 Hardening Work Completed
 
-Integrate Mohsina's **Core Course Management & Admin Approval Backend** cleanly into SkillBridge's existing Express server using shared authentication, shared `Skill` catalog, safe upload signing, and comprehensive automated tests while leaving frontend course UI, CareerTrack endpoints, coupons, and SSLCommerz payments for subsequent phases.
-
----
-
-## 2. Work Completed in Phase 2 (Atomic Commits on `integration/course-module`)
-
-1. **T1 — Backend Dependencies, Utilities & Error Handling:**
-   - Added `express-validator` (`^7.2.1`), `cloudinary` (`^2.5.1`), and `helmet` (`^8.0.0`) to `backend/package.json` & `backend/package-lock.json` (no payment dependencies installed).
-   - Ported `backend/utils/asyncHandler.js`, `backend/utils/money.js`, `backend/middleware/validate.js`, `backend/config/cloudinary.js`.
-   - Updated `backend/app.js` with `helmet` (`crossOriginResourcePolicy: cross-origin`), `2mb` JSON body limit, and error handling for `CastError` (`400`), duplicate key `11000` (`409`), `ValidationError` (`400`), and explicit `err.status` HTTP errors while preserving CV Multer (`LIMIT_FILE_SIZE` / file-filter), Job Posts, and Forum error responses.
-2. **T2 — Dev Admin Persona & Course Models:**
-   - Added local-dev-only `Samira Tasnim (Admin)` (`640000000000000000000006`, `role: 'admin'`) to `DEV_PERSONAS` in `backend/routes/authRoutes.js` (uses existing `/api/auth/dev-login`, disabled in production).
-   - Ported `backend/models/Course.js`, `backend/models/CareerTrack.js`, and `backend/models/Enrollment.js` referencing the shared `Skill` model (`backend/models/Skill.js`) and existing `User` ID convention (`req.user.id`), omitting Mohsina's placeholder `Skill.js` and `User.js`.
-   - Added `publishedSnapshot`, `instructorName`, and `instructorEmail` fields to `Course.js` so approved courses retain safe access for enrolled learners during re-edits or archiving.
-3. **T3 — Course Management & Admin Approval APIs + Security Fixes:**
-   - Ported and adapted `backend/controllers/courseController.js`, `backend/routes/courseRoutes.js`, and `backend/routes/adminRoutes.js`, mounted at `/api/courses` and `/api/admin/courses` in `backend/app.js`.
-   - Enforced `requireAuth` & `requireRole`, converted `req.user._id` -> `req.user.id`, enforced strict `403` instructor ownership checks, added `GET /api/courses/:id` preview endpoint, validated `http://`/`https://` URLs in both drafts and submissions (`thumbnailUrl`, `videoUrl`, `attachments[].url`), and implemented `publishedSnapshot` preservation for enrolled learners when editing or archiving approved courses.
-4. **T4 — Upload Integration & Security:**
-   - Ported and adapted `backend/controllers/uploadController.js` and `backend/routes/uploadRoutes.js` mounted at `/api/uploads` (`/cloudinary-signature`).
-   - Enforced `requireAuth` + `requireRole('instructor')`, MIME type validation (`image/jpeg`, `image/png`, `image/webp`), byte size bounds (`1..MAX_FILE_SIZE`), clean `503` when Cloudinary env vars are unset, and strict omission of `CLOUDINARY_API_SECRET` from responses.
-5. **T5 — Automated Tests & Documentation:**
-   - Added `backend/tests/courseModels.test.js` (5 model/URL validation tests) and `backend/tests/courses.test.js` (9 integration scenarios covering all 16+ requirements + upload signature security + production dev-auth lock).
-   - Updated `backend/.env.example`, `INSTRUCTIONS.md`, and `progress.md`.
+1. **Upload Enforcement & Honest Signature Architecture (`27f3744`):**
+   - Added reliable server-enforced endpoint `POST /api/uploads/thumbnail` (`backend/routes/uploadRoutes.js`, `backend/controllers/uploadController.js`) using Multer `memoryStorage()` with:
+     - Authenticated instructor guard (`requireAuth` + `requireRole('instructor')`).
+     - Actual byte-size enforcement (`limits: { fileSize: MAX_THUMBNAIL_SIZE_BYTES }`, default `5242880` bytes / 5 MB, rejecting larger files with HTTP `400`).
+     - MIME filter + binary magic-byte header verification (`detectImageFormatFromBuffer`: JPEG `FF D8 FF`, PNG `89 50 4E 47 0D 0A 1A 0A`, WebP `RIFF....WEBP`) preventing disguised HTML/SVG payloads.
+     - Instructor-scoped Cloudinary streaming (`skillbridge/course-thumbnails/<userId>`) via `config/cloudinary.js` with zero API keys/secrets exposed in the response.
+   - Updated `GET /api/uploads/cloudinary-signature` to support optional dashboard `CLOUDINARY_UPLOAD_PRESET` binding and transparently report `sizeEnforcedServerSide: false`, `sizeEnforcedByPreset: Boolean(uploadPreset)`, and `recommendedUploadEndpoint: '/api/uploads/thumbnail'`.
+2. **Nested Payload Validation, Payload Error Handling & Atomic Admin Review (`69712f9`):**
+   - Added `validateSectionsStructure(sections)` in `backend/controllers/courseController.js` rejecting `null` sections, `null` lessons, malformed attachment objects, nested arrays, and invalid field types with HTTP `400` instead of `500` TypeErrors.
+   - Added explicit `entity.too.large` (`413`) and `entity.parse.failed` (`400`) JSON error handlers in `backend/app.js`.
+   - Hardened `courseController.review` with atomic `Course.findOneAndUpdate({ _id, status: 'pending' }, ...)` so concurrent/repeated approve or reject attempts return clean `409 Conflict` instead of overwriting reviewed decisions.
+3. **Hardening Regression & Edge-Case Tests (`8599317`):**
+   - Expanded `backend/tests/courses.test.js` with suites `19`, `20`, and `21` covering all input edge cases, oversized/malformed JSON payloads, invalid ObjectIds, `Enrollment` duplicate E11000 rejection, concurrent & repeated admin reviews, multi-revision `publishedSnapshot` preservation + archive access, spoofed magic-byte upload rejection, actual `>5MB` upload rejection, folder scoping, and secret protection.
 
 ---
 
-## 3. Verification Results (Phase 2)
+## 2. Verification Results
 
-- **`npm --prefix backend test`:** **40/40 passed** across `node --test tests/*.test.js` (`5` suites + `5` model tests in `courseModels.test.js`):
-  - Existing baseline: `cv.test.js` (**5/5**), `discussions.test.js` (**6/6**), `jobPost.test.js` (**11/11**), `skill.test.js` (**4/4**) — **26/26 passing, 0 regressions**.
-  - New Phase 2 tests: `courseModels.test.js` (**5/5**) + `courses.test.js` (**9 test cases covering all 18 checks**).
-- **`npm --prefix frontend run build`:** Not modified in Phase 2 (no frontend edits performed; standalone `course-app/` remains excluded per scope).
+- **`npm --prefix backend test`:** **43/43 passed** across `node --test tests/*.test.js` (`5` suites + `5` model tests in `courseModels.test.js`):
+  - Existing team regression suites: `cv.test.js` (**5/5**), `discussions.test.js` (**6/6**), `jobPost.test.js` (**11/11**), `skill.test.js` (**4/4**) — **26/26 passing**.
+  - Phase 2 course tests: `courseModels.test.js` (**5/5**) + `courses.test.js` original tests (**9/9**) — **14/14 passing**.
+  - Phase 2.1 new hardening suites: `courses.test.js` tests `19`, `20`, `21` — **3/3 passing**.
+- **Frontend application:** Untouched per Phase 2.1 restrictions.
 
 ---
 
-## 4. Known Limitations & Remaining Phases
+## 3. Remaining Upload Limitations & Open Items
 
-- **Deferred Scope (by design in Phase 2):**
-  - Frontend course studio, admin approvals UI, and learner catalog/player (`frontend/course-app/` not ported yet -> **Phase 3**).
-  - CareerTrack CRUD & publish endpoints (`trackController.js`, `trackRoutes.js` -> **Phase 4**).
-  - Coupons, Subscriptions, and SSLCommerz payments + MongoDB transaction handling (`couponController.js`, `paymentController.js` -> **Phase 5**).
-  - Replacing Discussion Forum's `DEMO_COURSES` with live approved `Course` records (**Phase 6**).
-- **Local Testing Dependencies:** Tests use `USE_IN_MEMORY_DB=true` (`MongoMemoryServer`) and mocked Cloudinary env vars; live Cloudinary uploads require real `CLOUDINARY_*` values in `backend/.env`.
+- **Direct Browser-to-Cloudinary Signature Limitation:** Cloudinary's signed `/image/upload` parameters (`timestamp`, `folder`, `allowed_formats`) do **not** enforce per-request max file bytes on Cloudinary's servers without binding a dashboard-configured Upload Preset (`CLOUDINARY_UPLOAD_PRESET`). Because the frontend `course-app` has not been ported yet, `Phase 3` must either route thumbnail uploads through `POST /api/uploads/thumbnail` (recommended for strict server enforcement) or mandate `CLOUDINARY_UPLOAD_PRESET` for direct uploads.
+- **Deferred Scope:** Frontend course studio/admin/catalog UI (**Phase 3**), CareerTrack CRUD/publish endpoints (**Phase 4**), Coupons/Subscriptions/SSLCommerz payments + replica-set transactions (**Phase 5**), and replacing Forum `DEMO_COURSES` (**Phase 6**).
