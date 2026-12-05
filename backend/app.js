@@ -1,5 +1,6 @@
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
 
 const authRoutes = require('./routes/authRoutes');
 const skillRoutes = require('./routes/skillRoutes');
@@ -11,12 +12,17 @@ const { isDevAuthEnabled } = require('./middleware/auth');
 const app = express();
 
 app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  })
+);
+app.use(
   cors({
     origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
     credentials: true,
   })
 );
-app.use(express.json());
+app.use(express.json({ limit: '2mb' }));
 
 app.get('/api/health', (req, res) => {
   res.json({
@@ -37,6 +43,9 @@ app.use((req, res) => {
 });
 
 app.use((err, req, res, next) => {
+  if (res.headersSent) {
+    return next(err);
+  }
   if (err && err.code === 'LIMIT_FILE_SIZE') {
     return res.status(400).json({
       success: false,
@@ -50,7 +59,26 @@ app.use((err, req, res, next) => {
     });
   }
   if (err && err.name === 'ValidationError') {
-    return res.status(400).json({ message: err.message });
+    return res.status(400).json({
+      message: err.message || 'Validation failed.',
+      errors: Object.values(err.errors || {}).map((item) => item.message),
+    });
+  }
+  if (err && err.name === 'CastError') {
+    return res.status(400).json({ message: 'Invalid resource identifier.' });
+  }
+  if (err && err.code === 11000) {
+    return res.status(409).json({ message: 'A record with that value already exists.' });
+  }
+  if (err && Number.isInteger(err.status) && err.status >= 400 && err.status < 600) {
+    if (err.status >= 500) {
+      console.error(err);
+      return res.status(err.status).json({ message: 'Internal server error.' });
+    }
+    return res.status(err.status).json({
+      message: err.message,
+      ...(err.errors ? { errors: err.errors } : {}),
+    });
   }
   console.error(err);
   return res.status(500).json({ message: 'Internal server error.' });
