@@ -9,6 +9,7 @@ const cvRoutes = require('./routes/cvRoutes');
 const discussionRoutes = require('./modules/discussions/routes/discussion.routes');
 const courseRoutes = require('./routes/courseRoutes');
 const adminRoutes = require('./routes/adminRoutes');
+const uploadRoutes = require('./routes/uploadRoutes');
 const { isDevAuthEnabled } = require('./middleware/auth');
 
 const app = express();
@@ -41,6 +42,7 @@ app.use('/api/cv', cvRoutes);
 app.use('/api/discussions', discussionRoutes);
 app.use('/api/courses', courseRoutes);
 app.use('/api/admin/courses', adminRoutes);
+app.use('/api/uploads', uploadRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ message: `Route not found: ${req.method} ${req.originalUrl}` });
