@@ -7,6 +7,8 @@ import HomepagePage from './pages/HomepagePage';
 import RecruiterJobsPage from './pages/RecruiterJobsPage';
 import CVManagerPage from './pages/CVManagerPage';
 import ForumPage from './pages/ForumPage';
+import InstructorCoursesPage from './pages/courses/InstructorCoursesPage';
+import InstructorCourseEditorPage from './pages/courses/InstructorCourseEditorPage';
 import PendingModulePage from './pages/PendingModulePage';
 
 function AppShell() {
@@ -143,6 +145,39 @@ function AppShell() {
           }
         />
         <Route path="/courses" element={<PendingModulePage moduleKey="courses" />} />
+        <Route
+          path="/instructor/courses"
+          element={
+            <InstructorCoursesPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
+        <Route
+          path="/instructor/courses/new"
+          element={
+            <InstructorCourseEditorPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
+        <Route
+          path="/instructor/courses/:id/edit"
+          element={
+            <InstructorCourseEditorPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
         <Route
           path="/forum"
           element={
