@@ -1,0 +1,12 @@
+# SkillBridge
+
+SkillBridge is a CSE471 career and community learning platform built with React, Express, and MongoDB.
+
+## Module 1 Demo
+
+- **Recruiter Job Posts** (`/recruiter/jobs`) — Create and manage job listings.
+- **CV Management** (`/cv`) — Upload, replace, and manage CVs.
+- **Discussion Forum** (`/forum`) — Create threads, reply, vote, and mark accepted answers.
+- **Courses** (`/courses`) — Integration pending.
+
+See `INSTRUCTIONS.md` for the project setup.
