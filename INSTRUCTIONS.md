@@ -147,3 +147,43 @@ frontend/
 - **Shared Authentication:** Uses local-only dev persona sign-in (`/api/auth/dev-login`). Must be connected to the team's real User registration/login system before production deployment.
 - **User Model Reference:** `JobPost.recruiter` has `ref: 'User'`, but no `User` model is defined on this branch yet.
 - **Local MongoDB Binary:** If `mongod` is not installed locally, `USE_IN_MEMORY_DB=true` provides an isolated ephemeral database for local testing; connect `MONGODB_URI` to a persistent MongoDB / Atlas instance for shared team persistence.
+
+---
+
+## 9. Phase 2 Addition — Backend Course Management & Admin Approval (`integration/course-module`)
+
+### New Backend Dependencies (`backend/package.json`)
+- `express-validator` (`^7.2.1`) — Request body/param validation via `backend/middleware/validate.js`.
+- `cloudinary` (`^2.5.1`) — Signed thumbnail upload parameter generation via `backend/config/cloudinary.js`.
+- `helmet` (`^8.0.0`) — HTTP security headers in `backend/app.js` (configured with `crossOriginResourcePolicy: { policy: 'cross-origin' }`).
+
+### New Models & Shared Relationships (`backend/models/`)
+- `Course.js` (`courses`): `skills` references the shared `Skill` model (`backend/models/Skill.js`); `instructor` references `'User'` (`req.user.id`, with `instructorName`/`instructorEmail` snapshot helpers matching `JobPost.js`); embedded `sections[]` and `lessons[]` (`video`, `text`, `attachments`); lifecycle `status` (`draft`, `pending`, `approved`, `rejected`, `archived`); `publishedSnapshot` stores the latest admin-approved snapshot.
+- `CareerTrack.js` (`careertracks`): references `User` (`instructor`) and `Course` (`courses[]`), enforcing no duplicate course references and BDT/free price consistency.
+- `Enrollment.js` (`enrollments`): unique `{ learner, course }` index tracking `active`, `completed`, `refunded`, and `cancelled` learner enrollments (`progressPercent`, optional `careerTrack` & `payment` refs).
+
+### Approved-Course Editing Strategy
+- When an instructor edits an already `approved` course (`PUT /api/courses/:id`), the existing `publishedSnapshot` (last admin-approved content) is preserved while `status` transitions to `pending` for administrator re-review.
+- **Result:** Existing enrolled learners (`Enrollment` with status `active` or `completed`) continue receiving the approved `publishedSnapshot` via `GET /api/courses/:id/content` (`previewOnly: false`) during re-review, rejection, or archiving — preventing accidental lockouts while ensuring unapproved edits never leak prior to approval.
+
+### New API Endpoints
+| Method | Path | Auth / Role | Purpose |
+|--------|------|-------------|---------|
+| GET | `/api/courses` | Public | List approved courses with shared `Skill` details |
+| GET | `/api/courses/mine` | `requireAuth` + `instructor` | List signed-in instructor's courses |
+| GET | `/api/courses/:id` | Public | Approved course details with `isPreview: true` lessons only |
+| POST | `/api/courses` | `requireAuth` + `instructor` | Create draft or submit for approval |
+| PUT | `/api/courses/:id` | `requireAuth` + `instructor` (owner) | Edit draft/rejected/approved course |
+| DELETE | `/api/courses/:id` | `requireAuth` + `instructor` (owner) | Delete unused draft/rejected course or archive approved/enrolled/tracked course |
+| POST | `/api/courses/:id/submit` | `requireAuth` + `instructor` (owner) | Submit draft/rejected course for admin review |
+| GET | `/api/courses/:id/content` | `requireAuth` + `learner` | Enrolled learners get full content (`previewOnly: false`); unenrolled learners get preview lessons only (`previewOnly: true`) on approved courses |
+| GET | `/api/admin/courses/pending` | `requireAuth` + `admin` | Admin pending course queue (excludes drafts) |
+| POST | `/api/admin/courses/:id/review` | `requireAuth` + `admin` | `{ decision: 'approve' \| 'reject', reason? }` |
+| GET | `/api/uploads/cloudinary-signature` | `requireAuth` + `instructor` | Validate `mimeType` (`image/jpeg`, `image/png`, `image/webp`) & `fileSize` (`<= MAX_FILE_SIZE`, default 5MB) and return signed Cloudinary upload params without exposing `CLOUDINARY_API_SECRET` |
+
+### URL, Auth & Environment Conventions
+- **Lesson & Thumbnail URL Validation:** `thumbnailUrl`, `sections[].lessons[].videoUrl`, and `sections[].lessons[].attachments[].url` accept only `http://` and `https://` protocols (rejecting `javascript:`, `data:`, etc., even in drafts).
+- **Dev Admin Persona:** `Samira Tasnim (Admin)` (`640000000000000000000006`, `role: 'admin'`) added to `backend/routes/authRoutes.js` (`/api/auth/dev-login`, disabled with `404` when `NODE_ENV === 'production'`).
+- **Environment Variables (`backend/.env.example`):** Optional `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` (endpoint returns `503` cleanly when unconfigured); existing `MAX_FILE_SIZE` (default `5242880`) also governs thumbnail signature limits.
+- **Testing:** Run `npm --prefix backend test` (`node --test tests/*.test.js` executes `courseModels.test.js` and `courses.test.js` alongside CV, Forum, JobPost, and Skill suites).
+- **Phase 2 Scope Boundaries & Next Phase:** Standalone `frontend/course-app/`, `CareerTrack` CRUD/publish endpoints, `Coupon`, `Subscription`, and `SSLCommerz` payments remain deferred to Phases 3–5.

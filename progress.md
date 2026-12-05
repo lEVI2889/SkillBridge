@@ -1,55 +1,56 @@
-# SkillBridge — Module 1 Integration Checkpoint (Forum Integration + CV Edge Case Fix)
+# SkillBridge — Course Module Integration Checkpoint (Phase 2: Backend Core Complete)
 
 **Author:** Abu Musa Rohan (Member-2)  
-**Date:** 2026-12-05  
-**Integration Branch:** `integration/module-1`  
-**Previous Checkpoint SHA:** `da39f1ea121b70c6be03d148b8d08299e1de8ad3` (`da39f1e`)  
-**CV Fix Commit (separate):** `2112fb1e00cb80487317a98e68a43c72a5eb665b` (`2112fb1`)  
-**Forum Source Branch / SHA:** `origin/Module1-Feature4-Community_Discussions` (`ff4e49e101e6aec292beb55400f983af470184f6` / `ff4e49e`)
+**Date:** 2026-12-06  
+**Worktree Path:** `/Users/levi/Desktop/Study/10th Semester/471/SkillBridge-Course-Integration`  
+**Integration Branch:** `integration/course-module`  
+**Base Commit SHA (`origin/main`):** `58e40b8ac78a9582fd9b7976fd587a676bba5b54` (`58e40b8`)  
+**Course Source Branch / SHA:** `origin/instructor-course-create-edit-delete-merge` (`6998b1b090e17b133259fe42bcffd1cbf978a607` / `6998b1b`)
 
 ---
 
-## 1. Changes Since `da39f1e`
+## 1. Objective
 
-### Part A — CV Replacement Edge Case (`2112fb1`)
-- **`backend/controllers/cvController.js`:** Rejected CV file replacements whose `extractionStatus === 'failed'` with HTTP `400` before modifying the saved `CV` record, cleaned up the rejected temporary upload via `cleanupUploadedFile(req.file)`, and preserved the existing record and file. Kept valid readable files with no extractable text (`extractionStatus: 'empty'`) replaceable.
-- **`backend/tests/cv.test.js`:** Added regression assertions verifying corrupt-PDF replacement returns `400` while keeping the original file downloadable, and empty-text PDF replacement succeeds (`200`, `extractionStatus: 'empty'`).
-
-### Part B — Discussion Forum Integration (`/forum` & `/api/discussions`)
-- **Backend (`backend/modules/discussions/*`, `backend/middleware/auth.js`, `backend/routes/authRoutes.js`, `backend/app.js`):**
-  - Ported Raiyan's Discussion Forum controller/store/permissions modules into the single Express backend under `/api/discussions` (`routes/discussion.routes.js`, `controllers/thread.controller.js`, `controllers/reply.controller.js`, `controllers/vote.controller.js`, `utils/permissions.js`, `adapters/external.adapter.js`, `store/jsonStore.js`).
-  - Added `optionalAuth` middleware for public Forum reads (`GET /meta`, `GET /threads`, `GET /threads/:id`) so signed-in users receive personalized `hasUpvoted` state while anonymous visitors remain `req.user = null`; protected all writes (`POST`/`PATCH`/`DELETE`) with `requireAuth`.
-  - Enforced server-side author permissions (`403` on non-author edits/deletes or non-thread-author accepted-answer changes).
-  - Added `Farhan Chowdhury (Instructor)` (`role: 'instructor'`) to `DEV_PERSONAS` in `backend/routes/authRoutes.js` and surfaced `isInstructor: role === 'instructor'` on resolved thread and reply authors.
-  - Queried the shared MongoDB `Skill` model directly via `external.adapter.js` for skill categories/tags and `buildInitialData(skills)` seeding, rejecting unknown `skillId`/`skillTags` references.
-  - Marked placeholder courses explicitly as demo data (`isDemo: true`, `coursesAreDemo: true`) until Course Builder integration lands.
-  - Kept the Forum JSON store isolated (`FORUM_STORE_PATH` override for tests, runtime `forum-store.json` gitignored) and restricted `POST /api/discussions/dev/reset` to local dev (`404` when `NODE_ENV=production` or `ENABLE_DEV_AUTH` is off).
-- **Frontend (`frontend/src/pages/ForumPage.jsx`, `frontend/src/components/forum/*`, `frontend/src/api/client.js`, `frontend/src/components/Navbar.jsx`, `frontend/src/components/RoleSwitcherModal.jsx`, `frontend/src/App.jsx`):**
-  - Added Stitch-styled split-view Forum workspace mounted at `/forum` and `/forum/:threadId`, preserving `/courses` as `PendingModulePage` (`Member-3 (Mohsina)`).
-  - Wired category tabs (`All Topics`, `General`, `Skill Q&A`, `Course (Demo)`), shared Skill tag filter pills, search/sort controls synced via URL params, Create/Edit modal, upvoting, Instructor Reply badge & border highlighting, thread-author Accepted Answer toggle, and inline author Edit/Delete controls with session-epoch & `AbortController` guards.
+Integrate Mohsina's **Core Course Management & Admin Approval Backend** cleanly into SkillBridge's existing Express server using shared authentication, shared `Skill` catalog, safe upload signing, and comprehensive automated tests while leaving frontend course UI, CareerTrack endpoints, coupons, and SSLCommerz payments for subsequent phases.
 
 ---
 
-## 2. Verification Results
+## 2. Work Completed in Phase 2 (Atomic Commits on `integration/course-module`)
 
-- **Backend test suite (`npm --prefix backend test`):** **26/26** passed across 4 suites:
-  - `backend/tests/cv.test.js`: **5/5** passed (includes failed-extraction replacement rejection + empty-text PDF replacement regression).
-  - `backend/tests/discussions.test.js`: **6/6** passed using isolated temp `FORUM_STORE_PATH` (`meta`, public reads, `401` on anonymous writes, shared `Skill` validation, replies + instructor badge + voting + author-only accepted answers, author-only edit/delete, and prod-disabled `/dev/reset`).
-  - `backend/tests/jobPost.test.js`: **11/11** passed.
-  - `backend/tests/skill.test.js`: **4/4** passed.
-- **Frontend CV session isolation test (`node --test frontend/tests/cvSessionIsolation.test.mjs`):** **2/2** passed.
-- **Frontend production build (`npm --prefix frontend run build`):** Exited `0` (`vite build`, 1,707 modules transformed in 958ms).
-- **Browser smoke verification (`http://localhost:5173`, temporary isolated `FORUM_STORE_PATH`):**
-  - `/forum`: Verified 3 seeded demo threads, category/search filtering & clear, `Arif Hasan (Learner)` thread creation + upvote, `Farhan Chowdhury (Instructor)` reply with `Instructor Reply` badge, author accepted-answer toggle (`Accepted Answer` + `Solved`), author thread edit, and thread deletion.
-  - `/recruiter/jobs`: Verified learner role gate, switched to `Nadia Karim (Other Recruiter)`, created and deleted a smoke-test job post.
-  - `/cv`: Verified recruiter role gate and switched to `Arif Hasan (Learner)` to confirm CV workspace navigation (no live browser file upload run in this pass).
-  - `/courses`: Verified Pending Integration placeholder remains active.
+1. **T1 — Backend Dependencies, Utilities & Error Handling:**
+   - Added `express-validator` (`^7.2.1`), `cloudinary` (`^2.5.1`), and `helmet` (`^8.0.0`) to `backend/package.json` & `backend/package-lock.json` (no payment dependencies installed).
+   - Ported `backend/utils/asyncHandler.js`, `backend/utils/money.js`, `backend/middleware/validate.js`, `backend/config/cloudinary.js`.
+   - Updated `backend/app.js` with `helmet` (`crossOriginResourcePolicy: cross-origin`), `2mb` JSON body limit, and error handling for `CastError` (`400`), duplicate key `11000` (`409`), `ValidationError` (`400`), and explicit `err.status` HTTP errors while preserving CV Multer (`LIMIT_FILE_SIZE` / file-filter), Job Posts, and Forum error responses.
+2. **T2 — Dev Admin Persona & Course Models:**
+   - Added local-dev-only `Samira Tasnim (Admin)` (`640000000000000000000006`, `role: 'admin'`) to `DEV_PERSONAS` in `backend/routes/authRoutes.js` (uses existing `/api/auth/dev-login`, disabled in production).
+   - Ported `backend/models/Course.js`, `backend/models/CareerTrack.js`, and `backend/models/Enrollment.js` referencing the shared `Skill` model (`backend/models/Skill.js`) and existing `User` ID convention (`req.user.id`), omitting Mohsina's placeholder `Skill.js` and `User.js`.
+   - Added `publishedSnapshot`, `instructorName`, and `instructorEmail` fields to `Course.js` so approved courses retain safe access for enrolled learners during re-edits or archiving.
+3. **T3 — Course Management & Admin Approval APIs + Security Fixes:**
+   - Ported and adapted `backend/controllers/courseController.js`, `backend/routes/courseRoutes.js`, and `backend/routes/adminRoutes.js`, mounted at `/api/courses` and `/api/admin/courses` in `backend/app.js`.
+   - Enforced `requireAuth` & `requireRole`, converted `req.user._id` -> `req.user.id`, enforced strict `403` instructor ownership checks, added `GET /api/courses/:id` preview endpoint, validated `http://`/`https://` URLs in both drafts and submissions (`thumbnailUrl`, `videoUrl`, `attachments[].url`), and implemented `publishedSnapshot` preservation for enrolled learners when editing or archiving approved courses.
+4. **T4 — Upload Integration & Security:**
+   - Ported and adapted `backend/controllers/uploadController.js` and `backend/routes/uploadRoutes.js` mounted at `/api/uploads` (`/cloudinary-signature`).
+   - Enforced `requireAuth` + `requireRole('instructor')`, MIME type validation (`image/jpeg`, `image/png`, `image/webp`), byte size bounds (`1..MAX_FILE_SIZE`), clean `503` when Cloudinary env vars are unset, and strict omission of `CLOUDINARY_API_SECRET` from responses.
+5. **T5 — Automated Tests & Documentation:**
+   - Added `backend/tests/courseModels.test.js` (5 model/URL validation tests) and `backend/tests/courses.test.js` (9 integration scenarios covering all 16+ requirements + upload signature security + production dev-auth lock).
+   - Updated `backend/.env.example`, `INSTRUCTIONS.md`, and `progress.md`.
 
 ---
 
-## 3. Remaining Integration Items
+## 3. Verification Results (Phase 2)
 
-1. Integrate **Course Builder** (`feature/m1-m3-course-creation`) when Mohsina's implementation is available, replacing the Forum's explicit demo course catalog with real courses.
-2. Connect persistent MongoDB (`MONGODB_URI`) and replace the temporary Forum JSON file store (`forum-store.json`) and local dev auth with shared team `User` authentication.
-3. Run an interactive browser verification for live PDF upload on `/cv` when upload-dialog approval is available.
-4. Configure ESLint scripts in `backend/` and `frontend/`.
+- **`npm --prefix backend test`:** **40/40 passed** across `node --test tests/*.test.js` (`5` suites + `5` model tests in `courseModels.test.js`):
+  - Existing baseline: `cv.test.js` (**5/5**), `discussions.test.js` (**6/6**), `jobPost.test.js` (**11/11**), `skill.test.js` (**4/4**) — **26/26 passing, 0 regressions**.
+  - New Phase 2 tests: `courseModels.test.js` (**5/5**) + `courses.test.js` (**9 test cases covering all 18 checks**).
+- **`npm --prefix frontend run build`:** Not modified in Phase 2 (no frontend edits performed; standalone `course-app/` remains excluded per scope).
+
+---
+
+## 4. Known Limitations & Remaining Phases
+
+- **Deferred Scope (by design in Phase 2):**
+  - Frontend course studio, admin approvals UI, and learner catalog/player (`frontend/course-app/` not ported yet -> **Phase 3**).
+  - CareerTrack CRUD & publish endpoints (`trackController.js`, `trackRoutes.js` -> **Phase 4**).
+  - Coupons, Subscriptions, and SSLCommerz payments + MongoDB transaction handling (`couponController.js`, `paymentController.js` -> **Phase 5**).
+  - Replacing Discussion Forum's `DEMO_COURSES` with live approved `Course` records (**Phase 6**).
+- **Local Testing Dependencies:** Tests use `USE_IN_MEMORY_DB=true` (`MongoMemoryServer`) and mocked Cloudinary env vars; live Cloudinary uploads require real `CLOUDINARY_*` values in `backend/.env`.
