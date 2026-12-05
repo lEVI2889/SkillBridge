@@ -88,6 +88,12 @@ export function HomepageNavbar({
             Community
           </a>
           <Link
+            to="/courses"
+            className="font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
+          >
+            Course Catalog
+          </Link>
+          <Link
             to="/recruiter/jobs"
             className="font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
           >
@@ -228,6 +234,13 @@ export function HomepageNavbar({
               Community
             </a>
             <Link
+              to="/courses"
+              onClick={() => setMobileMenuOpen(false)}
+              className="py-1 font-label text-label-lg text-coral-accent"
+            >
+              Course Catalog
+            </Link>
+            <Link
               to="/recruiter/jobs"
               onClick={() => setMobileMenuOpen(false)}
               className="py-1 font-label text-label-lg text-coral-accent"
@@ -240,6 +253,13 @@ export function HomepageNavbar({
               className="py-1 font-label text-label-lg text-coral-accent"
             >
               CV Manager
+            </Link>
+            <Link
+              to="/forum"
+              onClick={() => setMobileMenuOpen(false)}
+              className="py-1 font-label text-label-lg text-coral-accent"
+            >
+              Forum
             </Link>
             <button
               type="button"
@@ -282,12 +302,55 @@ export function HomepageNavbar({
   );
 }
 
-const WORKSPACE_TABS = [
+const BASE_WORKSPACE_TABS = [
   { to: '/recruiter/jobs', label: 'Job Posts', mobileLabel: 'Job Posts', status: 'live' },
   { to: '/cv', label: 'CV Management', mobileLabel: 'CVs', status: 'live' },
-  { to: '/courses', label: 'Course Builder', mobileLabel: 'Courses', status: 'pending' },
+  { to: '/courses', label: 'Courses', mobileLabel: 'Courses', status: 'live' },
   { to: '/forum', label: 'Forum', mobileLabel: 'Forum', status: 'live' },
 ];
+
+function getWorkspaceTabs(authUser) {
+  const tabs = [...BASE_WORKSPACE_TABS];
+  if (authUser?.role === 'instructor') {
+    tabs.push({
+      to: '/instructor/courses',
+      label: 'Course Studio',
+      mobileLabel: 'Studio',
+      status: 'live',
+    });
+  } else if (authUser?.role === 'admin') {
+    tabs.push({
+      to: '/admin/courses/approvals',
+      label: 'Approvals',
+      mobileLabel: 'Approvals',
+      status: 'live',
+    });
+  } else if (authUser?.role === 'learner') {
+    tabs.push({
+      to: '/my-learning',
+      label: 'My Learning',
+      mobileLabel: 'Learning',
+      status: 'live',
+    });
+  }
+  return tabs;
+}
+
+function isTabActive(pathname, tabTo) {
+  if (tabTo === '/forum') {
+    return pathname === '/forum' || pathname.startsWith('/forum/');
+  }
+  if (tabTo === '/courses') {
+    return pathname === '/courses' || pathname.startsWith('/courses/');
+  }
+  if (tabTo === '/instructor/courses') {
+    return pathname === '/instructor/courses' || pathname.startsWith('/instructor/courses/');
+  }
+  if (tabTo === '/admin/courses/approvals') {
+    return pathname.startsWith('/admin/courses');
+  }
+  return pathname === tabTo;
+}
 
 export function WorkspaceNavbar({
   isDark,
@@ -299,6 +362,7 @@ export function WorkspaceNavbar({
 }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const workspaceTabs = getWorkspaceTabs(authUser);
 
   function handlePersonaChange(e) {
     const value = e.target.value;
@@ -327,10 +391,8 @@ export function WorkspaceNavbar({
         </button>
 
         <nav aria-label="Workspace navigation" className="flex items-center gap-1">
-          {WORKSPACE_TABS.map((tab) => {
-            const isActive =
-              location.pathname === tab.to ||
-              (tab.to === '/forum' && location.pathname.startsWith('/forum/'));
+          {workspaceTabs.map((tab) => {
+            const isActive = isTabActive(location.pathname, tab.to);
             return (
               <Link
                 key={tab.to}
@@ -455,10 +517,8 @@ export function WorkspaceNavbar({
         </div>
 
         <nav aria-label="Workspace tabs" className="px-4 pb-2 flex items-center gap-2 overflow-x-auto">
-          {WORKSPACE_TABS.map((tab) => {
-            const isActive =
-              location.pathname === tab.to ||
-              (tab.to === '/forum' && location.pathname.startsWith('/forum/'));
+          {workspaceTabs.map((tab) => {
+            const isActive = isTabActive(location.pathname, tab.to);
             return (
               <Link
                 key={tab.to}

@@ -52,7 +52,9 @@ function AppShell() {
         } else if (res.user.role === 'learner') {
           navigate('/cv');
         } else if (res.user.role === 'instructor') {
-          navigate('/forum');
+          navigate('/instructor/courses');
+        } else if (res.user.role === 'admin') {
+          navigate('/admin/courses/approvals');
         }
       }
       return res.user;

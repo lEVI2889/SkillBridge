@@ -1,5 +1,14 @@
 import { useEffect } from 'react';
-import { ArrowRight, Award, Briefcase, FileUser, LogOut, ShieldAlert, X } from 'lucide-react';
+import {
+  ArrowRight,
+  Award,
+  Briefcase,
+  FileUser,
+  LogOut,
+  ShieldAlert,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 
 export function RoleSwitcherModal({
   isOpen,
@@ -90,6 +99,8 @@ export function RoleSwitcherModal({
                   ? Briefcase
                   : persona.role === 'instructor'
                   ? Award
+                  : persona.role === 'admin'
+                  ? ShieldCheck
                   : FileUser;
 
               return (

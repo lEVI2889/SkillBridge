@@ -67,6 +67,72 @@ async function fetchBlob(path, { token, signal } = {}) {
   return res.blob();
 }
 
+function uploadWithProgress(path, formData, { token, signal, onProgress } = {}) {
+  if (typeof XMLHttpRequest === 'undefined') {
+    return request(path, { method: 'POST', body: formData, token, signal });
+  }
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API_BASE}${path}`);
+
+    const activeToken = token !== undefined ? token : getStoredAuth().token;
+    if (activeToken) {
+      xhr.setRequestHeader('Authorization', `Bearer ${activeToken}`);
+    }
+
+    const abortHandler = () => {
+      xhr.abort();
+    };
+
+    if (signal) {
+      if (signal.aborted) {
+        reject(new DOMException('Upload aborted', 'AbortError'));
+        return;
+      }
+      signal.addEventListener('abort', abortHandler, { once: true });
+    }
+
+    xhr.upload.onprogress = (event) => {
+      if (onProgress && event.lengthComputable && event.total > 0) {
+        onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+      }
+    };
+
+    xhr.onload = () => {
+      if (signal) signal.removeEventListener('abort', abortHandler);
+      let data = {};
+      try {
+        data = xhr.responseText ? JSON.parse(xhr.responseText) : {};
+      } catch {
+        data = {};
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(data);
+        return;
+      }
+      const err = new Error(data.message || `Upload failed (${xhr.status})`);
+      err.status = xhr.status;
+      err.errors = data.errors || {};
+      reject(err);
+    };
+
+    xhr.onerror = () => {
+      if (signal) signal.removeEventListener('abort', abortHandler);
+      const err = new Error('Network error while uploading thumbnail.');
+      err.status = 0;
+      reject(err);
+    };
+
+    xhr.onabort = () => {
+      if (signal) signal.removeEventListener('abort', abortHandler);
+      reject(new DOMException('Upload aborted', 'AbortError'));
+    };
+
+    xhr.send(formData);
+  });
+}
+
 export const api = {
   getDevPersonas: () => request('/api/auth/dev-personas'),
   devLogin: (personaId) => request('/api/auth/dev-login', { method: 'POST', body: { personaId } }),
@@ -150,4 +216,23 @@ export const api = {
       method: 'POST',
       body: { targetType, targetId },
     }),
+
+  // Courses, Approvals & Thumbnails (/api/courses, /api/admin/courses, /api/uploads)
+  listPublishedCourses: (opts = {}) => request('/api/courses', opts),
+  getPublishedCourse: (id, opts = {}) => request(`/api/courses/${id}`, opts),
+  getMyCourses: (opts = {}) => request('/api/courses/mine', opts),
+  createCourse: (payload, opts = {}) =>
+    request('/api/courses', { ...opts, method: 'POST', body: payload }),
+  updateCourse: (id, payload, opts = {}) =>
+    request(`/api/courses/${id}`, { ...opts, method: 'PUT', body: payload }),
+  deleteCourse: (id, opts = {}) =>
+    request(`/api/courses/${id}`, { ...opts, method: 'DELETE' }),
+  submitCourse: (id, opts = {}) =>
+    request(`/api/courses/${id}/submit`, { ...opts, method: 'POST' }),
+  getCourseContent: (id, opts = {}) => request(`/api/courses/${id}/content`, opts),
+  listPendingCourses: (opts = {}) => request('/api/admin/courses/pending', opts),
+  reviewCourse: (id, payload, opts = {}) =>
+    request(`/api/admin/courses/${id}/review`, { ...opts, method: 'POST', body: payload }),
+  uploadCourseThumbnail: (formData, opts = {}) =>
+    uploadWithProgress('/api/uploads/thumbnail', formData, opts),
 };
