@@ -174,6 +174,24 @@
 
 ---
 
-## 12. Remaining Verification & External Service Gaps
+## 12. Work Completed in Phase 6.2 (Local-Only Expiry vs Initialization Race Fix — `8275c28`)
+
+- **Guarded Atomic Update (`backend/controllers/paymentController.js`):**
+  - Defined `LOCAL_ONLY_PAYMENT_FILTER` (`{ gatewayInitState: 'local_only', gatewayInitAttemptedAt: null, gatewaySessionInitialized: { $ne: true } }`) and extended `updateFailure(payment, gatewayResponse, status, extraFilter)` so local-only expiry and pre-gateway cleanup pass `LOCAL_ONLY_PAYMENT_FILTER` directly into `Payment.findOneAndUpdate(...)` alongside `_id` and `status: 'pending'`.
+  - Coupon release via `releaseCoupon(updated, session, false)` executes in the same MongoDB transaction **only** when that guarded update matches and returns the updated document. Verified gateway outcomes and conservative legacy-record reconciliation continue to operate cleanly, while `checkout()` reuses the same local-only guard when transitioning to `init_attempted` (`409` if expiry already closed the payment, preventing gateway contact).
+- **Deterministic Race Regression (`backend/tests/payments.test.js`):**
+  - Added Test `9` using deferred synchronization barriers (zero timing sleeps):
+    - `9A`: Pauses local-only expiry after reading `local_only`, lets `checkout()` persist `init_attempted`, resumes expiry, and verifies the payment remains `pending` (`init_attempted`) and the coupon remains reserved before completing checkout and fulfilling cleanly via IPN.
+    - `9B`: Verifies an expired payment still in `local_only` fails and releases its coupon cleanly.
+    - `9C`: Lets expiry win before `init_attempted` and verifies `checkout()` fails (`409`) without invoking `gatewayAdapter.initSession()`.
+- **Targeted & Full Verification Results:**
+  - `node --test backend/tests/payments.test.js`: **9/9 passed** (`3840.55ms`).
+  - `npm --prefix backend test`: **60/60 passed** across 7 suites.
+  - `node --test frontend/tests/*.test.mjs`: **17/17 passed** across 7 suites.
+  - `npm --prefix frontend run build`: exited `0` (`vite build`, 1,727 modules).
+
+---
+
+## 13. Remaining Verification & External Service Gaps
 
 - Live external SSLCommerz sandbox and Cloudinary uploads remain **pending external service verification** until valid `SSL_COMMERZ_STORE_ID`, `SSL_COMMERZ_STORE_PASSWORD`, and Cloudinary credentials are configured in local `backend/.env`.
