@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   AlertCircle,
@@ -13,25 +13,36 @@ import { formatBdtPrice } from '../../utils/courseValidation';
 
 export default function CourseDetailPage() {
   const { id } = useParams();
-  const [course, setCourse] = useState(null);
+  const [loadedCourseState, setLoadedCourseState] = useState({ courseId: '', course: null });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const abortRef = useRef(null);
+  const course = loadedCourseState.courseId === id ? loadedCourseState.course : null;
 
   const loadCourse = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setLoadedCourseState({ courseId: '', course: null });
     setLoading(true);
     setError('');
     try {
-      const res = await api.getPublishedCourse(id);
-      setCourse(res.course || null);
+      const res = await api.getPublishedCourse(id, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setLoadedCourseState({ courseId: id, course: res.course || null });
     } catch (err) {
+      if (err.name === 'AbortError' || controller.signal.aborted) return;
       setError(err.message || 'Could not load course details.');
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }, [id]);
 
   useEffect(() => {
     loadCourse();
+    return () => abortRef.current?.abort();
   }, [loadCourse]);
 
   const previewLessons = (course?.sections || []).flatMap((sec) => sec.lessons || []);

@@ -16,6 +16,12 @@ import {
 import { api } from '../../api/client';
 import { LocalDevAuthBar, RoleGateNotice } from '../../components/LocalDevAuthBar';
 import { isValidHttpUrl } from '../../utils/courseValidation';
+import {
+  EMPTY_SCOPED_PLAYER_STATE,
+  buildPlayerScopeKey,
+  fetchScopedCourseContent,
+  getScopedPlayerView,
+} from '../../utils/coursePlayerScope';
 
 export default function CoursePlayerPage({
   auth,
@@ -24,22 +30,54 @@ export default function CoursePlayerPage({
   onSignOut,
 }) {
   const { id } = useParams();
-  const [course, setCourse] = useState(null);
-  const [previewOnly, setPreviewOnly] = useState(true);
+  const [loadedState, setLoadedState] = useState(EMPTY_SCOPED_PLAYER_STATE);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [activeLessonKey, setActiveLessonKey] = useState('');
+  const [errorState, setErrorState] = useState({ scopeKey: '', message: '' });
 
   const epochRef = useRef(0);
   const abortRef = useRef(null);
   const isLearner = Boolean(auth.token && auth.user?.role === 'learner');
+  const scopeKey = useMemo(
+    () =>
+      buildPlayerScopeKey({
+        courseId: id,
+        userId: auth.user?.id,
+        token: auth.token,
+        role: auth.user?.role,
+      }),
+    [id, auth.user?.id, auth.token, auth.user?.role]
+  );
+  const activeScopeRef = useRef(scopeKey);
+  activeScopeRef.current = scopeKey;
+
+  // Synchronous view derivation ensures stale course/learner lessons never render for a new scope.
+  const { course, previewOnly, activeLessonKey } = useMemo(
+    () => getScopedPlayerView(loadedState, scopeKey),
+    [loadedState, scopeKey]
+  );
+  const error = errorState.scopeKey === scopeKey ? errorState.message : '';
+  const isPendingLoad =
+    loading ||
+    (isLearner && Boolean(scopeKey) && loadedState.scopeKey !== scopeKey && !error);
+
+  const selectLesson = useCallback(
+    (lessonKey) => {
+      setLoadedState((prev) =>
+        prev.scopeKey === activeScopeRef.current
+          ? { ...prev, activeLessonKey: lessonKey }
+          : prev
+      );
+    },
+    []
+  );
 
   const loadContent = useCallback(async () => {
     abortRef.current?.abort();
-    if (!isLearner) {
-      setCourse(null);
-      setPreviewOnly(true);
-      setError('');
+    const requestScopeKey = scopeKey;
+    setLoadedState(EMPTY_SCOPED_PLAYER_STATE);
+    setErrorState({ scopeKey: requestScopeKey, message: '' });
+
+    if (!isLearner || !requestScopeKey) {
       setLoading(false);
       return;
     }
@@ -49,40 +87,44 @@ export default function CoursePlayerPage({
     const epoch = epochRef.current;
 
     setLoading(true);
-    setError('');
     try {
-      const res = await api.getCourseContent(id, {
-        signal: controller.signal,
+      const outcome = await fetchScopedCourseContent({
+        courseId: id,
         token: auth.token,
+        scopeKey: requestScopeKey,
+        signal: controller.signal,
+        fetcher: api.getCourseContent,
+        isCurrent: (targetScope) =>
+          epoch === epochRef.current && activeScopeRef.current === targetScope,
       });
-      if (epoch !== epochRef.current) return;
-      const loadedCourse = res.course || null;
-      setCourse(loadedCourse);
-      setPreviewOnly(Boolean(res.previewOnly));
-
-      const firstSec = loadedCourse?.sections?.[0];
-      const firstLesson = firstSec?.lessons?.[0];
-      if (firstSec && firstLesson) {
-        setActiveLessonKey(`${firstSec._id || 0}:${firstLesson._id || 0}`);
-      } else {
-        setActiveLessonKey('');
-      }
+      if (outcome.stale) return;
+      setLoadedState(outcome.state);
     } catch (err) {
-      if (err.name === 'AbortError' || epoch !== epochRef.current) return;
-      setCourse(null);
-      setError(err.message || 'Could not load course lessons.');
+      if (
+        err.name === 'AbortError' ||
+        controller.signal.aborted ||
+        epoch !== epochRef.current ||
+        activeScopeRef.current !== requestScopeKey
+      ) {
+        return;
+      }
+      setLoadedState(EMPTY_SCOPED_PLAYER_STATE);
+      setErrorState({
+        scopeKey: requestScopeKey,
+        message: err.message || 'Could not load course lessons.',
+      });
     } finally {
-      if (epoch === epochRef.current) {
+      if (epoch === epochRef.current && activeScopeRef.current === requestScopeKey) {
         setLoading(false);
       }
     }
-  }, [id, isLearner, auth.token]);
+  }, [id, isLearner, auth.token, scopeKey]);
 
   useEffect(() => {
     epochRef.current += 1;
     loadContent();
     return () => abortRef.current?.abort();
-  }, [loadContent, auth.user?.id]);
+  }, [loadContent]);
 
   const flatLessons = useMemo(() => {
     const list = [];
@@ -163,7 +205,7 @@ export default function CoursePlayerPage({
           signInPrompt="Select Arif Hasan (Learner) or Nusrat Jahan (Learner) in Local Dev Auth above to preview lessons or access enrolled courses."
           wrongRoleMessage="Only learner accounts can access the learner course player endpoint (/api/courses/:id/content)."
         />
-      ) : loading ? (
+      ) : isPendingLoad ? (
         <div className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container p-8 text-center font-body text-body-md text-light-on-surface-variant">
           Loading course lessons...
         </div>
@@ -241,7 +283,7 @@ export default function CoursePlayerPage({
                           <button
                             key={key}
                             type="button"
-                            onClick={() => setActiveLessonKey(key)}
+                            onClick={() => selectLesson(key)}
                             className={`text-left px-3 py-2.5 rounded border transition-colors flex items-center justify-between gap-2 ${
                               active
                                 ? 'border-coral-accent bg-light-secondary-container/40 dark:bg-dark-secondary-container/40 text-light-on-surface dark:text-dark-on-surface'
@@ -365,7 +407,7 @@ export default function CoursePlayerPage({
                       <button
                         type="button"
                         disabled={!prevEntry}
-                        onClick={() => prevEntry && setActiveLessonKey(prevEntry.key)}
+                        onClick={() => prevEntry && selectLesson(prevEntry.key)}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md text-light-on-surface dark:text-dark-on-surface disabled:opacity-40"
                       >
                         <ChevronLeft className="w-4 h-4" aria-hidden="true" />
@@ -374,7 +416,7 @@ export default function CoursePlayerPage({
                       <button
                         type="button"
                         disabled={!nextEntry}
-                        onClick={() => nextEntry && setActiveLessonKey(nextEntry.key)}
+                        onClick={() => nextEntry && selectLesson(nextEntry.key)}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md text-light-on-surface dark:text-dark-on-surface disabled:opacity-40"
                       >
                         <span>Next Lesson</span>
