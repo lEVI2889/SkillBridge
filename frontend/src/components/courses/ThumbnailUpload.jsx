@@ -5,7 +5,12 @@ import { api } from '../../api/client';
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_THUMBNAIL_BYTES = 5 * 1024 * 1024;
 
-export default function ThumbnailUpload({ value = '', token = '', onChange }) {
+export default function ThumbnailUpload({
+  value = '',
+  token = '',
+  onChange,
+  label = 'Course Thumbnail',
+}) {
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
@@ -67,7 +72,7 @@ export default function ThumbnailUpload({ value = '', token = '', onChange }) {
           htmlFor="course-thumbnail-url"
           className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface"
         >
-          Course Thumbnail
+          {label}
         </label>
         <span className="font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
           JPG / PNG / WebP · Max 5 MB · Server-enforced

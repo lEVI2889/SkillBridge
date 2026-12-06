@@ -9,8 +9,10 @@ import CVManagerPage from './pages/CVManagerPage';
 import ForumPage from './pages/ForumPage';
 import InstructorCoursesPage from './pages/courses/InstructorCoursesPage';
 import InstructorCourseEditorPage from './pages/courses/InstructorCourseEditorPage';
+import InstructorTracksPage from './pages/courses/InstructorTracksPage';
 import AdminApprovalsPage from './pages/courses/AdminApprovalsPage';
 import CoursesCatalogPage from './pages/courses/CoursesCatalogPage';
+import CareerTracksPage from './pages/courses/CareerTracksPage';
 import CourseDetailPage from './pages/courses/CourseDetailPage';
 import CoursePlayerPage from './pages/courses/CoursePlayerPage';
 import MyLearningPage from './pages/courses/MyLearningPage';
@@ -149,6 +151,7 @@ function AppShell() {
           }
         />
         <Route path="/courses" element={<CoursesCatalogPage auth={auth} />} />
+        <Route path="/tracks" element={<CareerTracksPage auth={auth} />} />
         <Route path="/courses/:id" element={<CourseDetailPage />} />
         <Route
           path="/courses/:id/learn"
@@ -198,6 +201,17 @@ function AppShell() {
           path="/instructor/courses/:id/edit"
           element={
             <InstructorCourseEditorPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
+        <Route
+          path="/instructor/tracks"
+          element={
+            <InstructorTracksPage
               auth={auth}
               devPersonas={devPersonas}
               onSelectPersona={handleSelectPersona}

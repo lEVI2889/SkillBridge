@@ -306,18 +306,27 @@ const BASE_WORKSPACE_TABS = [
   { to: '/recruiter/jobs', label: 'Job Posts', mobileLabel: 'Job Posts', status: 'live' },
   { to: '/cv', label: 'CV Management', mobileLabel: 'CVs', status: 'live' },
   { to: '/courses', label: 'Courses', mobileLabel: 'Courses', status: 'live' },
+  { to: '/tracks', label: 'Tracks', mobileLabel: 'Tracks', status: 'live' },
   { to: '/forum', label: 'Forum', mobileLabel: 'Forum', status: 'live' },
 ];
 
 function getWorkspaceTabs(authUser) {
   const tabs = [...BASE_WORKSPACE_TABS];
   if (authUser?.role === 'instructor') {
-    tabs.push({
-      to: '/instructor/courses',
-      label: 'Course Studio',
-      mobileLabel: 'Studio',
-      status: 'live',
-    });
+    tabs.push(
+      {
+        to: '/instructor/courses',
+        label: 'Course Studio',
+        mobileLabel: 'Studio',
+        status: 'live',
+      },
+      {
+        to: '/instructor/tracks',
+        label: 'Track Studio',
+        mobileLabel: 'My Tracks',
+        status: 'live',
+      }
+    );
   } else if (authUser?.role === 'admin') {
     tabs.push({
       to: '/admin/courses/approvals',
@@ -343,8 +352,14 @@ function isTabActive(pathname, tabTo) {
   if (tabTo === '/courses') {
     return pathname === '/courses' || pathname.startsWith('/courses/');
   }
+  if (tabTo === '/tracks') {
+    return pathname === '/tracks' || pathname.startsWith('/tracks/');
+  }
   if (tabTo === '/instructor/courses') {
     return pathname === '/instructor/courses' || pathname.startsWith('/instructor/courses/');
+  }
+  if (tabTo === '/instructor/tracks') {
+    return pathname === '/instructor/tracks' || pathname.startsWith('/instructor/tracks/');
   }
   if (tabTo === '/admin/courses/approvals') {
     return pathname.startsWith('/admin/courses');

@@ -235,4 +235,16 @@ export const api = {
     request(`/api/admin/courses/${id}/review`, { ...opts, method: 'POST', body: payload }),
   uploadCourseThumbnail: (formData, opts = {}) =>
     uploadWithProgress('/api/uploads/thumbnail', formData, opts),
+
+  // Career Tracks (/api/tracks)
+  listPublishedTracks: (opts = {}) => request('/api/tracks', opts),
+  getMyTracks: (opts = {}) => request('/api/tracks/mine', opts),
+  createTrack: (payload, opts = {}) =>
+    request('/api/tracks', { ...opts, method: 'POST', body: payload }),
+  updateTrack: (id, payload, opts = {}) =>
+    request(`/api/tracks/${id}`, { ...opts, method: 'PUT', body: payload }),
+  deleteTrack: (id, opts = {}) =>
+    request(`/api/tracks/${id}`, { ...opts, method: 'DELETE' }),
+  publishTrack: (id, opts = {}) =>
+    request(`/api/tracks/${id}/publish`, { ...opts, method: 'POST' }),
 };

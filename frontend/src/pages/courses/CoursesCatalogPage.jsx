@@ -66,6 +66,12 @@ export default function CoursesCatalogPage({ auth }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          <Link
+            to="/tracks"
+            className="px-3.5 py-2 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md text-light-on-surface-variant hover:text-light-on-surface"
+          >
+            Career Tracks
+          </Link>
           {auth?.user?.role === 'instructor' ? (
             <Link
               to="/instructor/courses"
@@ -94,8 +100,23 @@ export default function CoursesCatalogPage({ auth }) {
       {/* Filter & Search Toolbar */}
       <section
         aria-label="Filter published courses"
-        className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container p-4 flex flex-col md:flex-row md:items-center justify-between gap-3"
       >
+        <div className="inline-flex items-center gap-2 self-start shrink-0">
+          <span
+            aria-current="page"
+            className="px-3.5 py-1.5 rounded-full bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container font-label text-label-md"
+          >
+            Courses
+          </span>
+          <Link
+            to="/tracks"
+            className="px-3.5 py-1.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface"
+          >
+            Career Tracks
+          </Link>
+        </div>
+
         <div className="relative flex-1 min-w-[200px]">
           <Search
             className="w-4 h-4 text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
