@@ -10,12 +10,16 @@ import ForumPage from './pages/ForumPage';
 import InstructorCoursesPage from './pages/courses/InstructorCoursesPage';
 import InstructorCourseEditorPage from './pages/courses/InstructorCourseEditorPage';
 import InstructorTracksPage from './pages/courses/InstructorTracksPage';
+import InstructorCouponsPage from './pages/courses/InstructorCouponsPage';
 import AdminApprovalsPage from './pages/courses/AdminApprovalsPage';
 import CoursesCatalogPage from './pages/courses/CoursesCatalogPage';
 import CareerTracksPage from './pages/courses/CareerTracksPage';
 import CourseDetailPage from './pages/courses/CourseDetailPage';
 import CoursePlayerPage from './pages/courses/CoursePlayerPage';
 import MyLearningPage from './pages/courses/MyLearningPage';
+import CheckoutPage from './pages/courses/CheckoutPage';
+import PaymentResultPage from './pages/courses/PaymentResultPage';
+import PaymentsPage from './pages/courses/PaymentsPage';
 
 function AppShell() {
   const location = useLocation();
@@ -168,6 +172,40 @@ function AppShell() {
           path="/my-learning"
           element={
             <MyLearningPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
+        <Route
+          path="/checkout"
+          element={
+            <CheckoutPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
+        <Route path="/payment/:status" element={<PaymentResultPage />} />
+        <Route
+          path="/payments"
+          element={
+            <PaymentsPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
+        <Route
+          path="/instructor/coupons"
+          element={
+            <InstructorCouponsPage
               auth={auth}
               devPersonas={devPersonas}
               onSelectPersona={handleSelectPersona}

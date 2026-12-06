@@ -247,4 +247,21 @@ export const api = {
     request(`/api/tracks/${id}`, { ...opts, method: 'DELETE' }),
   publishTrack: (id, opts = {}) =>
     request(`/api/tracks/${id}/publish`, { ...opts, method: 'POST' }),
+
+  // Coupons, Checkout, Enrollments & Receipts (/api/coupons, /api/payments)
+  getPaymentPricing: (opts = {}) => request('/api/payments/pricing', opts),
+  validateCoupon: (payload, opts = {}) =>
+    request('/api/payments/coupon/validate', { ...opts, method: 'POST', body: payload }),
+  checkout: (payload, opts = {}) =>
+    request('/api/payments/checkout', { ...opts, method: 'POST', body: payload }),
+  getMyEnrollments: (opts = {}) => request('/api/payments/enrollments', opts),
+  getMyPayments: (opts = {}) => request('/api/payments/mine', opts),
+  downloadReceiptBlob: (id, opts = {}) => fetchBlob(`/api/payments/${id}/receipt`, opts),
+  getMyCoupons: (opts = {}) => request('/api/coupons/mine', opts),
+  createCoupon: (payload, opts = {}) =>
+    request('/api/coupons', { ...opts, method: 'POST', body: payload }),
+  updateCoupon: (id, payload, opts = {}) =>
+    request(`/api/coupons/${id}`, { ...opts, method: 'PUT', body: payload }),
+  deleteCoupon: (id, opts = {}) =>
+    request(`/api/coupons/${id}`, { ...opts, method: 'DELETE' }),
 };

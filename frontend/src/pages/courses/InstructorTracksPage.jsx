@@ -330,6 +330,12 @@ export default function InstructorTracksPage({
             Your Courses
           </Link>
           <Link
+            to="/instructor/coupons"
+            className="px-3.5 py-2 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md text-light-on-surface-variant hover:text-light-on-surface"
+          >
+            Coupons
+          </Link>
+          <Link
             to="/tracks"
             className="px-3.5 py-2 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md text-light-on-surface-variant hover:text-light-on-surface"
           >

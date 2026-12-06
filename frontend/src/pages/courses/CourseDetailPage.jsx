@@ -200,8 +200,15 @@ export default function CourseDetailPage() {
             </div>
 
             <Link
-              to={`/courses/${course._id}/learn`}
+              to={`/checkout?type=course&id=${course._id}`}
               className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded bg-light-secondary dark:bg-dark-primary text-light-on-secondary dark:text-dark-on-primary font-label text-label-lg hover:opacity-90"
+            >
+              <span>{course.isFree ? 'Enroll for Free' : `Buy Course · ${formatBdtPrice(course.price, course.isFree)}`}</span>
+            </Link>
+
+            <Link
+              to={`/courses/${course._id}/learn`}
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md text-light-on-surface dark:text-dark-on-surface hover:border-coral-accent/60"
             >
               <BookOpen className="w-4 h-4" aria-hidden="true" />
               <span>Open Course Player</span>

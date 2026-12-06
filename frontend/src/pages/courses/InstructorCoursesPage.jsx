@@ -157,6 +157,12 @@ export default function InstructorCoursesPage({
                 Career Tracks
               </Link>
               <Link
+                to="/instructor/coupons"
+                className="px-3.5 py-2 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md text-light-on-surface dark:text-dark-on-surface hover:border-coral-accent/60"
+              >
+                Coupons
+              </Link>
+              <Link
                 to="/instructor/courses/new"
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-light-secondary dark:bg-dark-primary text-light-on-secondary dark:text-dark-on-primary font-label text-label-lg hover:opacity-90"
               >

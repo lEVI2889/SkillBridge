@@ -235,12 +235,20 @@ export default function CoursePlayerPage({
           {previewOnly && (
             <div
               role="status"
-              className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 flex items-start gap-2.5 text-body-sm text-light-on-surface dark:text-dark-on-surface"
+              className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-body-sm text-light-on-surface dark:text-dark-on-surface"
             >
-              <Lock className="w-4 h-4 text-warning shrink-0 mt-0.5" aria-hidden="true" />
-              <span>
-                <strong>Enrollment required for protected lessons:</strong> You are currently viewing free preview lessons returned by the server. Paid/free checkout enrollment will unlock remaining lessons once checkout integration completes in Phase 5.
-              </span>
+              <div className="flex items-start gap-2.5 flex-1 min-w-[220px]">
+                <Lock className="w-4 h-4 text-warning shrink-0 mt-0.5" aria-hidden="true" />
+                <span>
+                  <strong>Enrollment required for protected lessons:</strong> You are currently viewing free preview lessons returned by the server. Complete enrollment to unlock the remaining lessons.
+                </span>
+              </div>
+              <Link
+                to={`/checkout?type=course&id=${id}`}
+                className="px-3.5 py-1.5 rounded bg-light-secondary dark:bg-dark-primary text-light-on-secondary dark:text-dark-on-primary font-label text-label-sm hover:opacity-90 shrink-0"
+              >
+                {course.isFree ? 'Enroll Free' : 'Buy Full Course'}
+              </Link>
             </div>
           )}
 

@@ -290,11 +290,17 @@ export default function CareerTracksPage({ auth }) {
                   </div>
                 </div>
 
-                <footer className="px-5 py-3.5 border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low/50 dark:bg-dark-surface-container-high/20 flex items-center justify-between gap-2">
+                <footer className="px-5 py-3.5 border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low/50 dark:bg-dark-surface-container-high/20 flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                     <BookOpen className="w-4 h-4 text-coral-accent" aria-hidden="true" />
-                    <span>Bundle checkout opens in Phase 5</span>
+                    <span>{formatBdtPrice(track.price, track.isFree)}</span>
                   </span>
+                  <Link
+                    to={`/checkout?type=careerTrack&id=${track._id}`}
+                    className="px-4 py-1.5 rounded bg-light-secondary dark:bg-dark-primary text-light-on-secondary dark:text-dark-on-primary font-label text-label-md hover:opacity-90"
+                  >
+                    {track.isFree ? 'Enroll Free Bundle' : 'Buy Bundle'}
+                  </Link>
                 </footer>
               </article>
             );

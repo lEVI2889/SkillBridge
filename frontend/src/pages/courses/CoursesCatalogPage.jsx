@@ -286,21 +286,29 @@ export default function CoursesCatalogPage({ auth }) {
                 </div>
               </div>
 
-              <footer className="px-5 py-4 border-t border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-3">
+              <footer className="px-5 py-4 border-t border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
                 <Link
                   to={`/courses/${course._id}`}
-                  className="inline-flex items-center gap-1.5 font-label text-label-lg text-coral-accent dark:text-dark-primary hover:underline"
+                  className="inline-flex items-center gap-1 font-label text-label-md text-coral-accent dark:text-dark-primary hover:underline"
                 >
-                  <span>Course Details</span>
+                  <span>Details</span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </Link>
 
-                <Link
-                  to={`/courses/${course._id}/learn`}
-                  className="px-3.5 py-1.5 rounded bg-light-secondary dark:bg-dark-primary text-light-on-secondary dark:text-dark-on-primary font-label text-label-md hover:opacity-90"
-                >
-                  Open Player
-                </Link>
+                <div className="flex items-center gap-2">
+                  <Link
+                    to={`/courses/${course._id}/learn`}
+                    className="px-3 py-1.5 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface dark:text-dark-on-surface"
+                  >
+                    Preview
+                  </Link>
+                  <Link
+                    to={`/checkout?type=course&id=${course._id}`}
+                    className="px-3 py-1.5 rounded bg-light-secondary dark:bg-dark-primary text-light-on-secondary dark:text-dark-on-primary font-label text-label-sm hover:opacity-90"
+                  >
+                    {course.isFree ? 'Enroll Free' : 'Buy'}
+                  </Link>
+                </div>
               </footer>
             </article>
           ))}

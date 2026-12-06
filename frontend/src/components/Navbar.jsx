@@ -325,6 +325,12 @@ function getWorkspaceTabs(authUser) {
         label: 'Track Studio',
         mobileLabel: 'My Tracks',
         status: 'live',
+      },
+      {
+        to: '/instructor/coupons',
+        label: 'Coupons',
+        mobileLabel: 'Coupons',
+        status: 'live',
       }
     );
   } else if (authUser?.role === 'admin') {
@@ -335,12 +341,20 @@ function getWorkspaceTabs(authUser) {
       status: 'live',
     });
   } else if (authUser?.role === 'learner') {
-    tabs.push({
-      to: '/my-learning',
-      label: 'My Learning',
-      mobileLabel: 'Learning',
-      status: 'live',
-    });
+    tabs.push(
+      {
+        to: '/my-learning',
+        label: 'My Learning',
+        mobileLabel: 'Learning',
+        status: 'live',
+      },
+      {
+        to: '/payments',
+        label: 'Payments',
+        mobileLabel: 'Payments',
+        status: 'live',
+      }
+    );
   }
   return tabs;
 }
@@ -360,6 +374,12 @@ function isTabActive(pathname, tabTo) {
   }
   if (tabTo === '/instructor/tracks') {
     return pathname === '/instructor/tracks' || pathname.startsWith('/instructor/tracks/');
+  }
+  if (tabTo === '/instructor/coupons') {
+    return pathname === '/instructor/coupons' || pathname.startsWith('/instructor/coupons/');
+  }
+  if (tabTo === '/payments') {
+    return pathname === '/payments' || pathname.startsWith('/payment/');
   }
   if (tabTo === '/admin/courses/approvals') {
     return pathname.startsWith('/admin/courses');
