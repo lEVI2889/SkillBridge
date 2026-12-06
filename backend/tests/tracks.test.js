@@ -607,4 +607,80 @@ describe('Career Tracks API (/api/tracks)', () => {
       false
     );
   });
+
+  it('6. returns 409 Conflict if the track draft or ordered course list is edited between validation and publish', async () => {
+    const draftOnlyCourse = await Course.create({
+      title: 'Unapproved Race Course',
+      description: 'Draft course injected mid-publish to verify optimistic concurrency control.',
+      level: 'beginner',
+      skills: seededSkillIds,
+      instructor: '640000000000000000000005',
+      instructorName: 'Farhan Chowdhury (Instructor)',
+      price: 0,
+      isFree: true,
+      status: 'draft',
+      sections: makeSections('RACE_DRAFT'),
+    });
+
+    const createRes = await api('/api/tracks', {
+      method: 'POST',
+      token: instructor1Token,
+      body: {
+        title: 'Optimistic Publish Race Track',
+        description: 'Initially contains approved course only before concurrent PUT mutates draft.',
+        courses: [courseApproved1],
+        price: 1100,
+        isFree: false,
+      },
+    });
+    assert.equal(createRes.status, 201);
+    const trackId = createRes.data.track._id;
+
+    // Intercept Course.find inside publish validation so an overlapping PUT mutates
+    // the track's ordered course list cleanly right before findOneAndUpdate commits.
+    const originalCourseFind = Course.find;
+    let intercepted = false;
+    Course.find = function patchedCourseFind(...args) {
+      const query = originalCourseFind.apply(this, args);
+      if (!intercepted && args[0]?._id?.$in) {
+        intercepted = true;
+        const origLean = query.lean.bind(query);
+        query.lean = async () => {
+          const rows = await origLean();
+          const editRes = await api(`/api/tracks/${trackId}`, {
+            method: 'PUT',
+            token: instructor1Token,
+            body: {
+              title: 'Optimistic Publish Race Track (Mutated)',
+              description: 'Concurrent edit swapping in unapproved draft course before publish commit.',
+              courses: [courseApproved1, String(draftOnlyCourse._id)],
+              price: 1100,
+              isFree: false,
+            },
+          });
+          assert.equal(editRes.status, 200);
+          return rows;
+        };
+      }
+      return query;
+    };
+
+    try {
+      const pubRes = await api(`/api/tracks/${trackId}/publish`, {
+        method: 'POST',
+        token: instructor1Token,
+      });
+      assert.equal(pubRes.status, 409);
+      assert.match(pubRes.data.message, /changed while validating/i);
+    } finally {
+      Course.find = originalCourseFind;
+    }
+
+    const latest = await CareerTrack.findById(trackId).lean();
+    assert.equal(latest.status, 'draft');
+    assert.deepEqual(
+      latest.courses.map(String),
+      [courseApproved1, String(draftOnlyCourse._id)]
+    );
+  });
 });

@@ -249,6 +249,7 @@ async function update(req, res) {
         rejectionReason: '',
         approvedAt: null,
       },
+      $inc: { __v: 1 },
     },
     { new: true, runValidators: true }
   ).populate('courses', 'title status level thumbnailUrl price isFree');
@@ -361,25 +362,33 @@ async function publish(req, res) {
     });
   }
 
+  const publishCondition = {
+    _id: existing._id,
+    instructor: req.user.id,
+    status: existing.status,
+    updatedAt: existing.updatedAt,
+    courses: existing.courses,
+  };
+  if (typeof existing.__v === 'number') {
+    publishCondition.__v = existing.__v;
+  }
+
   const updated = await CareerTrack.findOneAndUpdate(
-    {
-      _id: existing._id,
-      instructor: req.user.id,
-      status: { $in: ['draft', 'rejected'] },
-    },
+    publishCondition,
     {
       $set: {
         status: 'approved',
         approvedAt: new Date(),
         rejectionReason: '',
       },
+      $inc: { __v: 1 },
     },
     { new: true, runValidators: true }
   ).populate('courses', 'title status level thumbnailUrl price isFree');
 
   if (!updated) {
     return res.status(409).json({
-      message: 'Career track status changed while publishing; refresh and retry.',
+      message: 'Career track changed while validating publication; refresh and try again.',
     });
   }
 
