@@ -395,14 +395,20 @@ async function releaseCoupon(payment, session, redeem = false) {
   );
 }
 
-async function updateFailure(payment, gatewayResponse, status = 'failed') {
+const LOCAL_ONLY_PAYMENT_FILTER = {
+  gatewayInitState: 'local_only',
+  gatewayInitAttemptedAt: null,
+  gatewaySessionInitialized: { $ne: true },
+};
+
+async function updateFailure(payment, gatewayResponse, status = 'failed', extraFilter = {}) {
   if (!payment) return null;
   const session = await mongoose.startSession();
   try {
     let result = null;
     await session.withTransaction(async () => {
       const updated = await Payment.findOneAndUpdate(
-        { _id: payment._id, status: 'pending' },
+        { _id: payment._id, status: 'pending', ...extraFilter },
         {
           $set: {
             status,
@@ -451,9 +457,14 @@ async function reconcileExpiredPendingPayments(filter = {}) {
       const updated = await updateFailure(
         payment,
         { message: 'Checkout expired before contacting the payment gateway.' },
-        'failed'
+        'failed',
+        LOCAL_ONLY_PAYMENT_FILTER
       );
-      if (updated) summary.released += 1;
+      if (updated) {
+        summary.released += 1;
+      } else if (await Payment.exists({ _id: payment._id, status: 'pending' })) {
+        summary.unresolved += 1;
+      }
       continue;
     }
 
@@ -789,13 +800,19 @@ async function checkout(req, res) {
     await updateFailure(
       payment,
       { stage: 'pre_gateway', message: 'Gateway configuration check failed before contacting gateway.' },
-      'failed'
+      'failed',
+      LOCAL_ONLY_PAYMENT_FILTER
     ).catch(() => {});
     throw error;
   }
 
   if (!gatewayConfig) {
-    await updateFailure(payment, { stage: 'pre_gateway', message: 'Gateway is not configured.' }, 'failed');
+    await updateFailure(
+      payment,
+      { stage: 'pre_gateway', message: 'Gateway is not configured.' },
+      'failed',
+      LOCAL_ONLY_PAYMENT_FILTER
+    );
     throw httpError(503, 'SSLCommerz sandbox gateway is not fully configured.');
   }
 
@@ -828,7 +845,8 @@ async function checkout(req, res) {
     await updateFailure(
       payment,
       { stage: 'pre_gateway', message: 'Gateway adapter unavailable before contacting gateway.' },
-      'failed'
+      'failed',
+      LOCAL_ONLY_PAYMENT_FILTER
     );
     throw httpError(503, 'SSLCommerz sandbox gateway adapter is unavailable.');
   }
@@ -836,7 +854,7 @@ async function checkout(req, res) {
   // Durably record that gateway initialization is being attempted BEFORE contacting the gateway.
   try {
     const attemptResult = await Payment.updateOne(
-      { _id: payment._id, status: 'pending', gatewayInitState: 'local_only' },
+      { _id: payment._id, status: 'pending', ...LOCAL_ONLY_PAYMENT_FILTER },
       {
         $set: {
           gatewayInitState: 'init_attempted',
@@ -850,8 +868,12 @@ async function checkout(req, res) {
         await updateFailure(
           payment,
           { stage: 'pre_gateway', message: 'Could not mark gateway initialization attempt.' },
-          'failed'
+          'failed',
+          LOCAL_ONLY_PAYMENT_FILTER
         );
+      }
+      if (current && current.status !== 'pending') {
+        throw httpError(409, 'Checkout expired before payment initialization started.');
       }
       throw httpError(503, 'Could not start SSLCommerz sandbox initialization.');
     }
@@ -860,7 +882,8 @@ async function checkout(req, res) {
     await updateFailure(
       payment,
       { stage: 'pre_gateway', message: 'Failed to record gateway initialization attempt before contacting gateway.' },
-      'failed'
+      'failed',
+      LOCAL_ONLY_PAYMENT_FILTER
     ).catch(() => {});
     throw httpError(503, 'Could not record payment initialization attempt before contacting gateway.');
   }

@@ -1361,4 +1361,284 @@ describe('Phase 5 Checkout, Coupons, Subscriptions & Replica-Set Transactions', 
     assert.equal(cFinal.reservedCount, 0);
     assert.equal(cFinal.usageCount, 2);
   });
+
+  it('9. prevents stale local-only expiry from releasing coupons during init_attempted race and blocks gateway calls after expiry wins', async () => {
+    const deferred = () => {
+      let resolve;
+      let reject;
+      const promise = new Promise((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    };
+
+    const RACE_A_ID = '640000000000000000000090';
+    const RACE_B_ID = '640000000000000000000089';
+    const STILL_LOCAL_ID = '640000000000000000000088';
+
+    const mkToken = (id, name, email) =>
+      jwt.sign({ id, name, email, role: 'learner' }, getJwtSecret(), { expiresIn: '2h' });
+
+    const raceAToken = mkToken(RACE_A_ID, 'Race A Learner', 'race.a@skillbridge.local');
+    const raceBToken = mkToken(RACE_B_ID, 'Race B Learner', 'race.b@skillbridge.local');
+
+    const raceCouponRes = await api('/api/coupons', {
+      method: 'POST',
+      token: instructor1Token,
+      body: {
+        code: 'RACE25',
+        discountType: 'percent',
+        discountValue: 25,
+        expiresAt: new Date(Date.now() + 86400000).toISOString(),
+        usageLimit: 5,
+        perUserLimit: 2,
+        applicableCourses: [paidCourseId],
+        applicableTracks: [],
+        isActive: true,
+      },
+    });
+    assert.equal(raceCouponRes.status, 201);
+    const raceCouponId = raceCouponRes.data.coupon._id;
+
+    // 9A: Expiry reads local_only and pauses -> checkout persists init_attempted -> expiry resumes -> coupon stays reserved
+    const origUpdateOne = Payment.updateOne.bind(Payment);
+    const origFindOneAndUpdate = Payment.findOneAndUpdate.bind(Payment);
+
+    const checkoutPausedBeforeAttempt = deferred();
+    const allowCheckoutAttempt = deferred();
+    const checkoutPersistedAttempt = deferred();
+    const expiryPausedAfterRead = deferred();
+    const allowExpiryResume = deferred();
+    const allowGatewayReturn = deferred();
+
+    let raceAPaymentId = null;
+    let interceptAttemptCount = 0;
+    let interceptExpiryCount = 0;
+
+    setGatewayAdapter({
+      async initSession(payload) {
+        await allowGatewayReturn.promise;
+        return {
+          status: 'SUCCESS',
+          GatewayPageURL: `https://sandbox.sslcommerz.com/gw/${payload.tran_id}`,
+        };
+      },
+      async validatePayment({ valId, transactionId, ...rest }) {
+        return {
+          status: 'VALID',
+          val_id: valId,
+          tran_id: rest.tran_id || (await Payment.findById(raceAPaymentId).lean()).transactionId,
+          amount: '900.00',
+          currency: 'BDT',
+        };
+      },
+    });
+
+    Payment.updateOne = async function raceUpdateOne(filter, update, options) {
+      if (update?.$set?.gatewayInitState === 'init_attempted' && interceptAttemptCount === 0) {
+        interceptAttemptCount += 1;
+        raceAPaymentId = filter._id;
+        checkoutPausedBeforeAttempt.resolve();
+        await allowCheckoutAttempt.promise;
+        const res = await origUpdateOne(filter, update, options);
+        checkoutPersistedAttempt.resolve();
+        return res;
+      }
+      return origUpdateOne(filter, update, options);
+    };
+
+    Payment.findOneAndUpdate = async function raceFindOneAndUpdate(filter, update, options) {
+      if (
+        raceAPaymentId &&
+        String(filter?._id) === String(raceAPaymentId) &&
+        filter?.gatewayInitState === 'local_only' &&
+        interceptExpiryCount === 0
+      ) {
+        interceptExpiryCount += 1;
+        expiryPausedAfterRead.resolve();
+        await allowExpiryResume.promise;
+      }
+      return origFindOneAndUpdate(filter, update, options);
+    };
+
+    let checkoutAPromise;
+    let expiryAResult;
+    try {
+      checkoutAPromise = api('/api/payments/checkout', {
+        method: 'POST',
+        token: raceAToken,
+        body: {
+          itemType: 'course',
+          itemId: paidCourseId,
+          couponCode: 'RACE25',
+          phone: '+8801711000050',
+        },
+      });
+
+      await checkoutPausedBeforeAttempt.promise;
+      await origUpdateOne(
+        { _id: raceAPaymentId },
+        { $set: { checkoutExpiresAt: new Date(Date.now() - 10000) } }
+      );
+
+      const expiryAPromise = reconcileExpiredPendingPayments({ _id: raceAPaymentId });
+      await expiryPausedAfterRead.promise;
+
+      allowCheckoutAttempt.resolve();
+      await checkoutPersistedAttempt.promise;
+
+      allowExpiryResume.resolve();
+      expiryAResult = await expiryAPromise;
+
+      assert.deepEqual(expiryAResult, { checked: 1, fulfilled: 0, released: 0, unresolved: 1 });
+      const midPay = await Payment.findById(raceAPaymentId).lean();
+      assert.equal(midPay.status, 'pending');
+      assert.equal(midPay.gatewayInitState, 'init_attempted');
+      assert.ok(midPay.gatewayInitAttemptedAt instanceof Date);
+      assert.equal((await Coupon.findById(raceCouponId).lean()).reservedCount, 1);
+      assert.equal((await Coupon.findById(raceCouponId).lean()).usageCount, 0);
+      assert.equal(
+        (await CouponUserLimit.findOne({ coupon: raceCouponId, user: RACE_A_ID }).lean()).reservedCount,
+        1
+      );
+      assert.equal((await CouponUsage.findOne({ payment: raceAPaymentId }).lean()).status, 'reserved');
+
+      allowGatewayReturn.resolve();
+      const checkoutARes = await checkoutAPromise;
+      assert.equal(checkoutARes.status, 201);
+      const afterInitPay = await Payment.findById(raceAPaymentId).lean();
+      assert.equal(afterInitPay.gatewayInitState, 'initialized');
+      assert.equal(afterInitPay.gatewaySessionInitialized, true);
+
+      const ipnRes = await api('/api/payments/callback/ipn', {
+        method: 'POST',
+        rawForm: true,
+        body: { status: 'VALID', tran_id: afterInitPay.transactionId, val_id: 'RACE_VAL_1' },
+      });
+      assert.equal(ipnRes.status, 200);
+      assert.equal((await Coupon.findById(raceCouponId).lean()).usageCount, 1);
+      assert.equal((await Coupon.findById(raceCouponId).lean()).reservedCount, 0);
+      assert.ok(await Enrollment.exists({ learner: RACE_A_ID, course: paidCourseId, status: 'active' }));
+    } finally {
+      Payment.updateOne = origUpdateOne;
+      Payment.findOneAndUpdate = origFindOneAndUpdate;
+    }
+
+    // 9B: An expired payment still in local_only fails and releases its coupon cleanly
+    const stillLocalSession = await mongoose.startSession();
+    let stillLocalPayId;
+    try {
+      await stillLocalSession.withTransaction(async () => {
+        const [p] = await Payment.create(
+          [
+            {
+              user: STILL_LOCAL_ID,
+              itemType: 'course',
+              itemId: paidCourseId,
+              itemName: 'Paid React Deep Dive',
+              unitPrice: 1200,
+              amount: 900,
+              discountAmount: 300,
+              coupon: raceCouponId,
+              status: 'pending',
+              gatewayInitState: 'local_only',
+              gatewayInitAttemptedAt: null,
+              gatewaySessionInitialized: false,
+              transactionId: `SB_STILL_LOCAL_${Date.now()}`,
+              checkoutExpiresAt: new Date(Date.now() - 10000),
+            },
+          ],
+          { session: stillLocalSession }
+        );
+        stillLocalPayId = p._id;
+        await Coupon.updateOne({ _id: raceCouponId }, { $inc: { reservedCount: 1 } }, { session: stillLocalSession });
+        await CouponUserLimit.updateOne(
+          { coupon: raceCouponId, user: STILL_LOCAL_ID },
+          { $inc: { reservedCount: 1 } },
+          { upsert: true, session: stillLocalSession }
+        );
+        await CouponUsage.create(
+          [{ coupon: raceCouponId, user: STILL_LOCAL_ID, payment: p._id, status: 'reserved' }],
+          { session: stillLocalSession }
+        );
+      });
+    } finally {
+      await stillLocalSession.endSession();
+    }
+
+    const stillLocalRes = await reconcileExpiredPendingPayments({ _id: stillLocalPayId });
+    assert.deepEqual(stillLocalRes, { checked: 1, fulfilled: 0, released: 1, unresolved: 0 });
+    assert.equal((await Payment.findById(stillLocalPayId).lean()).status, 'failed');
+    assert.equal((await Coupon.findById(raceCouponId).lean()).reservedCount, 0);
+    assert.equal(
+      (await CouponUserLimit.findOne({ coupon: raceCouponId, user: STILL_LOCAL_ID }).lean()).reservedCount,
+      0
+    );
+    assert.equal((await CouponUsage.findOne({ payment: stillLocalPayId }).lean()).status, 'released');
+
+    // 9C: Expiry wins first before checkout marks init_attempted -> checkout cannot call gateway
+    const raceBPausedBeforeAttempt = deferred();
+    const allowRaceBAttempt = deferred();
+    let raceBPaymentId = null;
+    let raceBIntercepted = false;
+    let initCalledAfterExpiryWon = false;
+
+    setGatewayAdapter({
+      async initSession() {
+        initCalledAfterExpiryWon = true;
+        return { status: 'SUCCESS', GatewayPageURL: 'https://sandbox.sslcommerz.com/gw/forbidden' };
+      },
+    });
+
+    Payment.updateOne = async function raceBUpdateOne(filter, update, options) {
+      if (update?.$set?.gatewayInitState === 'init_attempted' && !raceBIntercepted) {
+        raceBIntercepted = true;
+        raceBPaymentId = filter._id;
+        raceBPausedBeforeAttempt.resolve();
+        await allowRaceBAttempt.promise;
+      }
+      return origUpdateOne(filter, update, options);
+    };
+
+    try {
+      const raceBPromise = api('/api/payments/checkout', {
+        method: 'POST',
+        token: raceBToken,
+        body: {
+          itemType: 'course',
+          itemId: paidCourseId,
+          couponCode: 'RACE25',
+          phone: '+8801711000051',
+        },
+      });
+
+      await raceBPausedBeforeAttempt.promise;
+      await origUpdateOne(
+        { _id: raceBPaymentId },
+        { $set: { checkoutExpiresAt: new Date(Date.now() - 10000) } }
+      );
+
+      const winnerRes = await reconcileExpiredPendingPayments({ _id: raceBPaymentId });
+      assert.deepEqual(winnerRes, { checked: 1, fulfilled: 0, released: 1, unresolved: 0 });
+      assert.equal((await Payment.findById(raceBPaymentId).lean()).status, 'failed');
+      assert.equal((await Coupon.findById(raceCouponId).lean()).reservedCount, 0);
+      assert.equal((await CouponUsage.findOne({ payment: raceBPaymentId }).lean()).status, 'released');
+
+      allowRaceBAttempt.resolve();
+      const raceBCheckoutRes = await raceBPromise;
+      assert.equal(raceBCheckoutRes.status, 409);
+      assert.equal(initCalledAfterExpiryWon, false);
+
+      const raceBPayFinal = await Payment.findById(raceBPaymentId).lean();
+      assert.equal(raceBPayFinal.status, 'failed');
+      assert.equal(raceBPayFinal.gatewayInitState, 'local_only');
+      assert.equal(raceBPayFinal.gatewayInitAttemptedAt, null);
+      assert.equal(await Enrollment.exists({ learner: RACE_B_ID, course: paidCourseId }), null);
+      assert.equal((await Coupon.findById(raceCouponId).lean()).reservedCount, 0);
+      assert.equal((await Coupon.findById(raceCouponId).lean()).usageCount, 1);
+    } finally {
+      Payment.updateOne = origUpdateOne;
+    }
+  });
 });
