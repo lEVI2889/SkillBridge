@@ -565,4 +565,5 @@ module.exports = {
   validateSectionsStructure,
   validateLessonUrls,
   isValidHttpUrl,
+  resolveInstructorSummary,
 };

@@ -8,6 +8,7 @@ const jobPostRoutes = require('./routes/jobPostRoutes');
 const cvRoutes = require('./routes/cvRoutes');
 const discussionRoutes = require('./modules/discussions/routes/discussion.routes');
 const courseRoutes = require('./routes/courseRoutes');
+const trackRoutes = require('./routes/trackRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const uploadRoutes = require('./routes/uploadRoutes');
 const { isDevAuthEnabled } = require('./middleware/auth');
@@ -41,6 +42,7 @@ app.use('/api/jobs', jobPostRoutes);
 app.use('/api/cv', cvRoutes);
 app.use('/api/discussions', discussionRoutes);
 app.use('/api/courses', courseRoutes);
+app.use('/api/tracks', trackRoutes);
 app.use('/api/admin/courses', adminRoutes);
 app.use('/api/uploads', uploadRoutes);
 
