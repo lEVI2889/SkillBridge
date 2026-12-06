@@ -195,3 +195,29 @@
 ## 13. Remaining Verification & External Service Gaps
 
 - Live external SSLCommerz sandbox and Cloudinary uploads remain **pending external service verification** until valid `SSL_COMMERZ_STORE_ID`, `SSL_COMMERZ_STORE_PASSWORD`, and Cloudinary credentials are configured in local `backend/.env`.
+
+---
+
+## 14. Work Completed in Module 2 · Member 2 · Phase 1 (`feature/m2-m2-adzuna-import`)
+
+**Author:** Abu Musa Rohan (Member-2)  
+**Date:** 2026-12-06  
+**Worktree Path:** `/Users/levi/Desktop/Study/10th Semester/471/SkillBridge-M2-Adzuna`  
+**Feature Branch:** `feature/m2-m2-adzuna-import`  
+**Base (`origin/main`):** `4d9e2e914306b46cdd01284e09666b8a9cc22466`
+
+1. **`c92809e` — JobPost Provider Metadata, DB Deduplication Index & Public/Ownership Filtering (`feat(jobs): add Adzuna provider metadata, deduplication index, and public open-date filtering`):**
+   - Extended `backend/models/JobPost.js` with `isAdzunaContext()` conditional requirements so recruiter CRUD stays strictly validated while `source: 'adzuna'` records preserve missing provider fields (`recruiter: null`, `salaryMin: null`, `salaryMax: null`, `currency: null`, `jobType: null`, `deadline: null`) without fabrication.
+   - Added provider identity and market fields (`externalId`, `externalUrl`, `externalMarket`, `marketLabel`, `companyName`, `salaryIsPredicted`, `providerCreatedAt`, `importedAt`) plus a partial unique index on `{ source: 1, externalMarket: 1, externalId: 1 }` (`externalId: { $type: 'string' }`).
+   - Updated `backend/controllers/jobPostController.js` so `GET /api/jobs` returns eligible Adzuna imports (`deadline: null` or `deadline > now`) alongside open recruiter posts, excludes elapsed closing dates from open results (including them under `?status=closed`), excludes `source: 'adzuna'` from `GET /api/jobs/mine`, and rejects recruiter mutations on imported jobs with `403`.
+2. **`eb19b99` — Adzuna Importer Service, CLI & Mocked Test Suite (`feat(adzuna): add local importer CLI, shared skill auto-tagging, and mocked tests`):**
+   - Verified official Adzuna Jobs API documentation (`https://api.adzuna.com/v1/api/jobs/{country}/search/{page}`): confirmed Bangladesh (`bd`) is unsupported, documented the 19 supported markets (`at, au, be, br, ca, ch, de, es, fr, gb, in, it, mx, nl, nz, pl, sg, us, za`), and defaulted the demo market to `gb` (`United Kingdom (gb)`).
+   - Built `backend/services/adzunaImporter.js` and `backend/scripts/importAdzunaJobs.js` (`npm --prefix backend run import:adzuna`), mapping recognized skills via shared `Skill` normalization (`normalizeSkillSlug`), redacting credentials from transport errors, and handling concurrent `E11000` upsert races atomically.
+   - Added `backend/tests/adzunaImport.test.js` (6 tests) and documented `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, and `ADZUNA_COUNTRY=gb` in `backend/.env.example`.
+
+### Verification Results (M2·M2 Phase 1)
+- `node --test backend/tests/adzunaImport.test.js backend/tests/jobPost.test.js`: **17/17 passed** (6 Adzuna importer + 11 Recruiter JobPost API).
+- `npm --prefix backend test`: **66/66 passed** across 8 suites (`MongoMemoryReplSet`, mocked Adzuna HTTP fetch).
+- `node --test frontend/tests/*.test.mjs`: **17/17 passed** across 7 suites.
+- `npm --prefix frontend run build`: exited `0` (`vite build`, 1,727 modules).
+- Live Adzuna API import remains **pending local Adzuna credentials** (`ADZUNA_APP_ID`, `ADZUNA_APP_KEY` not present in local environment).

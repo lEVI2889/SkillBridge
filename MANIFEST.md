@@ -1,27 +1,22 @@
-# SkillBridge Course Module — Final Review Manifest
+# SkillBridge Module 2 · Member 2 (Phase 1) — Adzuna Job Import & Auto-Tagging Manifest
 
-- **Worktree Path:** `/Users/levi/Desktop/Study/10th Semester/471/SkillBridge-Course-Integration`
-- **Integration Branch:** `integration/course-module`
-- **Origin Base (`origin/main`):** `58e40b8ac78a9582fd9b7976fd587a676bba5b54`
-- **Course Source Branch (`origin/instructor-course-create-edit-delete-merge`):** `6998b1b090e17b133259fe42bcffd1cbf978a607`
-- **Phase 5 Checkpoint SHA:** `137e6e3f872d02c94ea80e94e121cac2925eea93`
-- **Phase 6 Checkpoint SHA:** `c9798b353aa8d4e519065ce8fa139748a5fbc4b1`
-- **Ambiguous Init Hardening Commit SHA:** `d155c24ce5754186f32b4f83937662ad790036ad`
-- **Local-Only Expiry Race Fix Commit SHA:** `8275c28bec5fe33a19865036d96f0a41e779bba3`
+- **Worktree Path:** `/Users/levi/Desktop/Study/10th Semester/471/SkillBridge-M2-Adzuna`
+- **Feature Branch:** `feature/m2-m2-adzuna-import`
+- **Base (`origin/main`):** `4d9e2e914306b46cdd01284e09666b8a9cc22466`
 - **Exported Final Commit (HEAD):** `$Format:%H$`
 
-## Phase 6, 6.1 & 6.2 Commits
-- `f32ab7a` — `fix(payments): reconcile expired gateway checkouts before releasing reservations`
-- `50aea68` — `feat(forum): wire course discussions to live approved courses with historical fallback`
-- `c9798b3` — `docs(forum): update Phase 6 docs and manifest for Forum course wiring and payment expiry`
-- `d155c24` — `fix(payments): persist gateway init attempts and reconcile ambiguous outcomes conservatively`
-- `5b88467` — `docs(payments): record ambiguous gateway init hardening and final review manifest`
-- `8275c28` — `fix(payments): guard local-only expiry update against init_attempted race`
-- Documentation & manifest final commit committed on top of `8275c28` (`progress.md`, `INSTRUCTIONS.md`, `MANIFEST.md`), forming the exact `HEAD` (`$Format:%H$`) exported in `ZipFiles/6-12-26/skillbridge-course-final-review.zip`.
+## Phase 1 Commits
+- `c92809e` — `feat(jobs): add Adzuna provider metadata, deduplication index, and public open-date filtering`
+- `eb19b99` — `feat(adzuna): add local importer CLI, shared skill auto-tagging, and mocked tests`
+- Documentation & manifest commit on top of `eb19b99` (`INSTRUCTIONS.md`, `progress.md`, `MANIFEST.md`), forming the exported `HEAD` (`$Format:%H$`).
+
+## Market Coverage & Data Representation
+- **Adzuna Market Verification:** Official Adzuna Jobs API supports 19 countries (`at, au, be, br, ca, ch, de, es, fr, gb, in, it, mx, nl, nz, pl, sg, us, za`). **Bangladesh (`bd`) is not supported** and is rejected explicitly by `validateAdzunaCountry()`. Demo imports default to `gb` (`United Kingdom (gb)`) and label each imported job with `externalMarket` and `marketLabel`.
+- **Missing Fields & Closing Dates:** Missing salaries stay `null` (`currency: null` when both bounds are missing); missing `contract_time`/`contract_type` stays `jobType: null`; `recruiter` stays `null` (`recruiterName: ''`, provider employer stored in `companyName`); missing closing dates stay `deadline: null` and remain eligible in `GET /api/jobs` (`status=open`), while elapsed provider closing dates (`deadline <= now`) are excluded from open results and returned under `?status=closed`.
 
 ## Verification Summary
-- `npm --prefix backend test`: **60/60 passed** across 7 suites (`MongoMemoryReplSet` transactions, gateway mocks, live Forum course wiring, expiry reconciliation, ambiguous gateway init recovery, and deterministic local-only expiry race tests).
-- `node --test frontend/tests/*.test.mjs`: **17/17 passed** across 7 suites (`forumCourseFrontend.test.mjs`, `paymentFrontend.test.mjs`, `trackFrontend.test.mjs`, `coursePlayerIsolation.test.mjs`, `courseFrontend.test.mjs`, `cvSessionIsolation.test.mjs`).
+- `node --test backend/tests/adzunaImport.test.js backend/tests/jobPost.test.js`: **17/17 passed** (6 Adzuna importer tests + 11 Recruiter JobPost API tests).
+- `npm --prefix backend test`: **66/66 passed** across 8 suites (`MongoMemoryReplSet` + mocked Adzuna HTTP fetch).
+- `node --test frontend/tests/*.test.mjs`: **17/17 passed** across 7 suites.
 - `npm --prefix frontend run build`: exited `0` (`vite build`, 1,727 modules).
-- Isolated browser verification (run at `50aea68` on `http://localhost:5175` -> `:5050`): verified approved-course Forum picker & filter, draft/archived exclusions, live `/courses/:id` course link, historical archived & legacy demo thread readability, editing archived thread without replacing `courseId`, `960x800` tablet header (`width: 960`, toggle onscreen), `390x844` mobile `/forum`, and `0` console/page errors.
-- External SSLCommerz sandbox and Cloudinary browser uploads remain **pending external service credentials** in local `backend/.env`.
+- Live Adzuna API import into a local DB remains **pending external credentials** (`ADZUNA_APP_ID` and `ADZUNA_APP_KEY` are absent from the local environment; mocked `fetchImpl` tests verified URL path/query parameters, missing-field handling, skill auto-tagging, repeated & concurrent DB deduplication, closing-date filtering, public API integration, and recruiter `403` protections).

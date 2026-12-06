@@ -276,3 +276,37 @@ Mounted via `backend/routes/couponRoutes.js` and `backend/routes/paymentRoutes.j
 
 ### Scope Boundaries & Pending External Checks
 - External live SSLCommerz sandbox and Cloudinary browser uploads remain unverified without live/sandbox credentials in local `backend/.env`.
+
+---
+
+## 14. Module 2 Member 2 Phase 1 Addition — Adzuna Job Import & Auto-Tagging (`feature/m2-m2-adzuna-import`)
+
+### Adzuna API Market Coverage & Endpoint Contract
+- **Endpoint:** `GET https://api.adzuna.com/v1/api/jobs/{country}/search/{page}` with server-side `app_id`, `app_key`, `results_per_page`, `what` (keyword), and `where` (location).
+- **Supported Markets (`ADZUNA_MARKETS`):** `at`, `au`, `be`, `br`, `ca`, `ch`, `de`, `es`, `fr`, `gb`, `in`, `it`, `mx`, `nl`, `nz`, `pl`, `sg`, `us`, `za`.
+- **Bangladesh Coverage:** Adzuna does **not** support Bangladesh (`bd`). Requests targeting `bd` are rejected explicitly, and Phase 1 defaults to documented market `gb` (`United Kingdom (gb)`) with `externalMarket` and `marketLabel` recorded on every imported job.
+
+### Files Created / Modified
+- `backend/models/JobPost.js`:
+  - Preserves recruiter requirements when `source !== 'adzuna'`, while allowing `source: 'adzuna'` records to omit `recruiter`, `salaryMin`, `salaryMax`, `jobType`, `deadline`, `location`, and `description` without fabricating defaults.
+  - Adds provider fields `companyName`, `salaryIsPredicted`, `externalId`, `externalUrl`, `externalMarket`, `marketLabel`, `providerCreatedAt`, and `importedAt`.
+  - Adds database-enforced unique partial index `{ source: 1, externalMarket: 1, externalId: 1 }` (`partialFilterExpression: { externalId: { $type: 'string' } }`) to deduplicate repeated and concurrent imports while keeping recruiter posts unindexed.
+- `backend/controllers/jobPostController.js`:
+  - `GET /api/jobs` (`status=open` / default): returns open recruiter posts alongside open imported jobs whose closing date is either `null` (no closing date provided by Adzuna) or in the future (`deadline > now`); imported jobs with elapsed closing dates (`deadline <= now`) are excluded from open results and surfaced under `?status=closed`.
+  - `GET /api/jobs/mine` and `assertOwnership()` explicitly exclude `source === 'adzuna'` records (`403` on recruiter `PATCH`/`close`/`reopen`/`DELETE` attempts).
+- `backend/services/adzunaImporter.js`:
+  - Validates documented Adzuna country codes, forwards `what` and `where` filters, redacts credentials from any transport error, maps missing provider fields honestly (`null`/`''`), maps recognized skills via `Skill` (`slug`, `name`, `normalizedName`, `aliases`) and `normalizeSkillSlug()`, and performs atomic upserts with `E11000` race recovery.
+- `backend/scripts/importAdzunaJobs.js`, `backend/package.json` (`import:adzuna`), `backend/.env.example`:
+  - Local CLI importer reading server-side `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, and optional `ADZUNA_COUNTRY` (default `gb`).
+- `backend/tests/adzunaImport.test.js`:
+  - Mocked-fetch integration tests covering market validation (`bd` rejection), `what`/`where`/CLI arg forwarding, shared skill normalization (including `C++`, `C#`, aliases, and avoiding false-positive `JS` on `Node.js`), honest missing-data representation, repeated + concurrent DB deduplication, public API visibility with expired/missing closing dates, and recruiter ownership protections.
+
+### Local Run Instructions
+```bash
+# Configure ADZUNA_APP_ID and ADZUNA_APP_KEY in backend/.env (never commit credentials)
+npm --prefix backend run import:adzuna -- --country=gb --what="software engineer" --where="london" --page=1 --results=20
+```
+
+### Missing Data & Closing Date Rules
+- **No Fabrication:** Missing provider `salary_min`/`salary_max` remain `null` (with `currency: null` when both bounds are absent; otherwise the market's ISO currency such as `GBP`); missing `contract_time`/`contract_type` remains `jobType: null`; `recruiter` stays `null` (`recruiterName: ''`, `companyName` stores Adzuna `company.display_name`); invalid/non-HTTP(S) `redirect_url` values become `externalUrl: null`.
+- **Closing Dates:** Adzuna's standard search response exposes `created` and omits closing/expiry dates. Imported jobs with `deadline: null` stay open in `GET /api/jobs`; imported jobs carrying an elapsed provider closing date are marked `closed` at import time and dynamically excluded from open `GET /api/jobs` results once `deadline <= now`.
