@@ -56,6 +56,7 @@ const paymentSchema = new mongoose.Schema(
       index: true,
     },
     transactionId: { type: String, required: true, unique: true },
+    gatewaySessionInitialized: { type: Boolean, default: false },
     gatewayValidationId: { type: String, default: '' },
     gatewayResponse: { type: mongoose.Schema.Types.Mixed, default: null },
     checkoutExpiresAt: { type: Date, default: null, index: true },

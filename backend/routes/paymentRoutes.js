@@ -8,16 +8,15 @@ const controller = require('../controllers/paymentController');
 
 const router = express.Router();
 
-const isTestEnv = process.env.NODE_ENV === 'test';
 const callbackLimiter = rateLimit({
   windowMs: 60 * 1000,
-  limit: isTestEnv ? 1000 : 30,
+  limit: () => (process.env.NODE_ENV === 'test' ? 1000 : 30),
   standardHeaders: 'draft-7',
   legacyHeaders: false,
 });
 const purchaseLimiter = rateLimit({
   windowMs: 60 * 1000,
-  limit: isTestEnv ? 1000 : 15,
+  limit: () => (process.env.NODE_ENV === 'test' ? 1000 : 15),
   standardHeaders: 'draft-7',
   legacyHeaders: false,
 });

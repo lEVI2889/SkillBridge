@@ -423,25 +423,68 @@ async function updateFailure(payment, gatewayResponse, status = 'failed') {
   }
 }
 
-async function expirePendingPayments(filter = {}) {
+async function reconcileExpiredPendingPayments(filter = {}) {
   const expired = await Payment.find({
     status: 'pending',
     checkoutExpiresAt: { $lte: new Date() },
     ...filter,
   })
-    .select('_id')
+    .select(
+      '_id user itemType itemId itemName bundleCourses coupon amount discountAmount transactionId status gatewaySessionInitialized checkoutExpiresAt'
+    )
+    .sort({ checkoutExpiresAt: 1 })
     .limit(100);
 
-  let count = 0;
+  const summary = { checked: expired.length, fulfilled: 0, released: 0, unresolved: 0 };
+
   for (const payment of expired) {
-    const updated = await updateFailure(
-      payment,
-      { message: 'Checkout expired before payment was confirmed.' },
-      'failed'
-    );
-    if (updated) count += 1;
+    // Explicit handling for locally recorded checkouts that never obtained a gateway session
+    if (!payment.gatewaySessionInitialized) {
+      const updated = await updateFailure(
+        payment,
+        { message: 'Checkout expired before a gateway payment session was obtained.' },
+        'failed'
+      );
+      if (updated) summary.released += 1;
+      continue;
+    }
+
+    const reconciliation = await reconcileWithGateway(payment);
+    if (reconciliation.state === 'valid') {
+      await finishSuccess(
+        {
+          tran_id: payment.transactionId,
+          val_id: reconciliation.entry?.val_id || 'reconciled_expired_checkout',
+        },
+        reconciliation.entry
+      );
+      summary.fulfilled += 1;
+      continue;
+    }
+
+    if (reconciliation.state === 'failed' || reconciliation.state === 'cancelled') {
+      const updated = await updateFailure(
+        payment,
+        {
+          message: 'Checkout expired after gateway confirmed non-completion.',
+          reconciled: reconciliation.raw,
+        },
+        reconciliation.state
+      );
+      if (updated) summary.released += 1;
+      continue;
+    }
+
+    // Preserve unresolved payment & coupon reservation for retry when gateway is unavailable/unconfirmed
+    summary.unresolved += 1;
   }
-  return count;
+
+  return summary;
+}
+
+async function expirePendingPayments(filter = {}) {
+  const summary = await reconcileExpiredPendingPayments(filter);
+  return summary.fulfilled + summary.released;
 }
 
 function pricing(req, res) {
@@ -762,6 +805,10 @@ async function checkout(req, res) {
     if (data?.status !== 'SUCCESS' || !data?.GatewayPageURL) {
       throw new Error(data?.failedreason || 'Gateway did not return a checkout URL.');
     }
+    await Payment.updateOne(
+      { _id: payment._id, status: 'pending' },
+      { $set: { gatewaySessionInitialized: true } }
+    );
     return res.status(201).json({
       paymentId: payment._id,
       transactionId: payment.transactionId,
@@ -842,7 +889,14 @@ async function reconcileWithGateway(payment) {
       return { state: 'valid', entry, raw };
     }
 
+    if (raw?.APIConnect && String(raw.APIConnect).toUpperCase() !== 'DONE') {
+      return { state: 'unreachable', raw };
+    }
+
     const rawStatus = String(entry?.status || raw?.status || '').toUpperCase();
+    if (['PENDING', 'PROCESSING'].includes(rawStatus)) {
+      return { state: 'unconfirmed', raw };
+    }
     if (['CANCELLED', 'CANCELED'].includes(rawStatus)) {
       return { state: 'cancelled', raw };
     }
@@ -1139,4 +1193,5 @@ module.exports = {
   myPayments,
   receipt,
   expirePendingPayments,
+  reconcileExpiredPendingPayments,
 };

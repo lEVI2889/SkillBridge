@@ -19,7 +19,10 @@ const CouponUsage = require('../models/CouponUsage');
 const CouponUserLimit = require('../models/CouponUserLimit');
 const Subscription = require('../models/Subscription');
 const User = require('../models/User');
-const { expirePendingPayments } = require('../controllers/paymentController');
+const {
+  expirePendingPayments,
+  reconcileExpiredPendingPayments,
+} = require('../controllers/paymentController');
 const app = require('../app');
 
 let server;
@@ -719,11 +722,14 @@ describe('Phase 5 Checkout, Coupons, Subscriptions & Replica-Set Transactions', 
       409
     );
 
-    // C) Expiry reconciliation releases reserved coupon after checkoutExpiresAt elapses
+    // C) Expiry reconciliation releases reserved coupon after checkoutExpiresAt elapses when gateway confirms EXPIRED
     setGatewayAdapter({
       async initSession(payload) {
         currentTx = payload.tran_id;
         return { status: 'SUCCESS', GatewayPageURL: 'https://sandbox.sslcommerz.com/gw/c' };
+      },
+      async queryTransaction() {
+        return { status: 'EXPIRED', tran_id: currentTx };
       },
     });
     const expRes = await api('/api/payments/checkout', {
@@ -829,5 +835,214 @@ describe('Phase 5 Checkout, Coupons, Subscriptions & Replica-Set Transactions', 
     assert.ok(
       JSON.stringify(archivedContent.data.course).includes('PRIVATE_PAID_TS')
     );
+  });
+
+  it('7. reconciles expired checkouts against gateway (fulfill success, release terminal fail/cancel, preserve unresolved retry, handle uninitialized session)', async () => {
+    // Restore paidCourseId/paidCourse2Id test availability and set up a dedicated coupon + fresh learner
+    const learner3Token = jwt.sign(
+      {
+        id: '640000000000000000000095',
+        name: 'Expiry Test Learner',
+        email: 'expiry.learner@skillbridge.local',
+        role: 'learner',
+      },
+      getJwtSecret(),
+      { expiresIn: '2h' }
+    );
+    const learner4Token = jwt.sign(
+      {
+        id: '640000000000000000000094',
+        name: 'Expiry Retry Learner',
+        email: 'expiry.retry@skillbridge.local',
+        role: 'learner',
+      },
+      getJwtSecret(),
+      { expiresIn: '2h' }
+    );
+
+    const expCouponRes = await api('/api/coupons', {
+      method: 'POST',
+      token: instructor1Token,
+      body: {
+        code: 'EXPIRY25',
+        discountType: 'percent',
+        discountValue: 25,
+        expiresAt: new Date(Date.now() + 86400000).toISOString(),
+        usageLimit: 5,
+        perUserLimit: 2,
+        applicableCourses: [paidCourseId],
+        applicableTracks: [],
+        isActive: true,
+      },
+    });
+    assert.equal(expCouponRes.status, 201);
+    const couponId = expCouponRes.data.coupon._id;
+
+    // 7A: Gateway confirms VALID on expired pending checkout -> fulfills enrollment & redeems coupon idempotently
+    let txValid = '';
+    setGatewayAdapter({
+      async initSession(payload) {
+        txValid = payload.tran_id;
+        return { status: 'SUCCESS', GatewayPageURL: 'https://sandbox.sslcommerz.com/gw/valid' };
+      },
+      async queryTransaction({ transactionId }) {
+        return {
+          APIConnect: 'DONE',
+          element: [
+            {
+              status: 'VALID',
+              tran_id: transactionId,
+              val_id: 'EXP_VALID_1',
+              amount: '900.00',
+              currency_type: 'BDT',
+            },
+          ],
+        };
+      },
+    });
+
+    const cValid = await api('/api/payments/checkout', {
+      method: 'POST',
+      token: learner3Token,
+      body: {
+        itemType: 'course',
+        itemId: paidCourseId,
+        couponCode: 'EXPIRY25',
+        phone: '+8801711000031',
+      },
+    });
+    assert.equal(cValid.status, 201);
+    assert.equal((await Payment.findById(cValid.data.paymentId).lean()).gatewaySessionInitialized, true);
+
+    await Payment.findByIdAndUpdate(cValid.data.paymentId, {
+      $set: { checkoutExpiresAt: new Date(Date.now() - 10000) },
+    });
+
+    const runValid1 = await reconcileExpiredPendingPayments({ _id: cValid.data.paymentId });
+    assert.deepEqual(runValid1, { checked: 1, fulfilled: 1, released: 0, unresolved: 0 });
+    assert.equal((await Payment.findById(cValid.data.paymentId).lean()).status, 'success');
+    assert.ok(await Enrollment.exists({ learner: '640000000000000000000095', course: paidCourseId, status: 'active' }));
+    const cAfterValid = await Coupon.findById(couponId).lean();
+    assert.equal(cAfterValid.usageCount, 1);
+    assert.equal(cAfterValid.reservedCount, 0);
+
+    // Repeated run on already-fulfilled payment does nothing (0 double transitions)
+    const runValid2 = await reconcileExpiredPendingPayments({ _id: cValid.data.paymentId });
+    assert.deepEqual(runValid2, { checked: 0, fulfilled: 0, released: 0, unresolved: 0 });
+    assert.equal((await Coupon.findById(couponId).lean()).usageCount, 1);
+
+    // 7B: Unavailable gateway preserves pending payment & coupon reservation for retry,
+    // then terminal CANCELLED releases cleanly on retry!
+    let txRetry = '';
+    setGatewayAdapter({
+      async initSession(payload) {
+        txRetry = payload.tran_id;
+        return { status: 'SUCCESS', GatewayPageURL: 'https://sandbox.sslcommerz.com/gw/retry' };
+      },
+      async queryTransaction() {
+        throw new Error('Gateway timeout');
+      },
+    });
+
+    const cRetry = await api('/api/payments/checkout', {
+      method: 'POST',
+      token: learner4Token,
+      body: {
+        itemType: 'course',
+        itemId: paidCourseId,
+        couponCode: 'EXPIRY25',
+        phone: '+8801711000032',
+      },
+    });
+    assert.equal(cRetry.status, 201);
+    await Payment.findByIdAndUpdate(cRetry.data.paymentId, {
+      $set: { checkoutExpiresAt: new Date(Date.now() - 10000) },
+    });
+
+    // Unreachable -> unresolved: 1, status stays pending, reservedCount preserved (1)
+    const runUnreachable = await reconcileExpiredPendingPayments({ _id: cRetry.data.paymentId });
+    assert.deepEqual(runUnreachable, { checked: 1, fulfilled: 0, released: 0, unresolved: 1 });
+    assert.equal((await Payment.findById(cRetry.data.paymentId).lean()).status, 'pending');
+    assert.equal((await Coupon.findById(couponId).lean()).reservedCount, 1);
+
+    // Gateway recovers returning terminal CANCELLED -> released: 1, coupon released cleanly
+    setGatewayAdapter({
+      async queryTransaction({ transactionId }) {
+        return { APIConnect: 'DONE', status: 'CANCELLED', tran_id: transactionId };
+      },
+    });
+    const runCancelled = await reconcileExpiredPendingPayments({ _id: cRetry.data.paymentId });
+    assert.deepEqual(runCancelled, { checked: 1, fulfilled: 0, released: 1, unresolved: 0 });
+    assert.equal((await Payment.findById(cRetry.data.paymentId).lean()).status, 'cancelled');
+    assert.equal((await Coupon.findById(couponId).lean()).reservedCount, 0);
+    assert.equal((await Coupon.findById(couponId).lean()).usageCount, 1);
+
+    // 7C: Locally recorded checkout that never obtained a gateway session (gatewaySessionInitialized: false)
+    // releases reservation explicitly without querying gateway!
+    let queryCalledForUninitialized = false;
+    setGatewayAdapter({
+      async initSession() {
+        throw new Error('Should not initialize');
+      },
+      async queryTransaction() {
+        queryCalledForUninitialized = true;
+        return { status: 'FAILED' };
+      },
+    });
+
+    const localOnlySession = await mongoose.startSession();
+    let localOnlyPaymentId;
+    try {
+      await localOnlySession.withTransaction(async () => {
+        const [p] = await Payment.create(
+          [
+            {
+              user: '640000000000000000000094',
+              itemType: 'course',
+              itemId: paidCourseId,
+              itemName: 'Paid React Deep Dive',
+              unitPrice: 1200,
+              amount: 900,
+              discountAmount: 300,
+              coupon: couponId,
+              status: 'pending',
+              gatewaySessionInitialized: false,
+              transactionId: `SB_LOCAL_${Date.now()}`,
+              checkoutExpiresAt: new Date(Date.now() - 10000),
+            },
+          ],
+          { session: localOnlySession }
+        );
+        localOnlyPaymentId = p._id;
+        await Coupon.updateOne({ _id: couponId }, { $inc: { reservedCount: 1 } }, { session: localOnlySession });
+        await CouponUserLimit.updateOne(
+          { coupon: couponId, user: '640000000000000000000094' },
+          { $inc: { reservedCount: 1 } },
+          { upsert: true, session: localOnlySession }
+        );
+        await CouponUsage.create(
+          [
+            {
+              coupon: couponId,
+              user: '640000000000000000000094',
+              payment: p._id,
+              status: 'reserved',
+            },
+          ],
+          { session: localOnlySession }
+        );
+      });
+    } finally {
+      await localOnlySession.endSession();
+    }
+
+    const runLocalOnly = await reconcileExpiredPendingPayments({ _id: localOnlyPaymentId });
+    assert.deepEqual(runLocalOnly, { checked: 1, fulfilled: 0, released: 1, unresolved: 0 });
+    assert.equal(queryCalledForUninitialized, false);
+    assert.equal((await Payment.findById(localOnlyPaymentId).lean()).status, 'failed');
+    assert.equal((await Coupon.findById(couponId).lean()).reservedCount, 0);
+
+    // Unused variable silence
+    assert.ok(txValid && txRetry);
   });
 });
