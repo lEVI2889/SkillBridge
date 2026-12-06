@@ -1,9 +1,10 @@
-# SkillBridge — Course Module Integration Checkpoint (Phase 3: Frontend Integration Complete)
+# SkillBridge — Course Module Integration Checkpoint (Phase 3.1: Access Privacy & Player Isolation Complete)
 
 **Author:** Abu Musa Rohan (Member-2)  
 **Date:** 2026-12-06  
 **Worktree Path:** `/Users/levi/Desktop/Study/10th Semester/471/SkillBridge-Course-Integration`  
 **Integration Branch:** `integration/course-module`  
+**Phase 3 Checkpoint SHA:** `8489e8e31fadcf0de87d766050d69f31c223c9b8`  
 **Phase 2.1 Checkpoint SHA:** `f3e817fabd80ef841f82ed31d8d81f12cb323330`  
 **Origin Base SHA (`origin/main`):** `58e40b8ac78a9582fd9b7976fd587a676bba5b54`  
 **Course Source Branch / SHA:** `origin/instructor-course-create-edit-delete-merge` (`6998b1b090e17b133259fe42bcffd1cbf978a607`)
@@ -42,23 +43,37 @@
 
 ---
 
-## 3. Verification Results (Phase 3)
+## 3. Work Completed in Phase 3.1 (Access Privacy & Session Isolation)
 
-- **Backend tests (`npm --prefix backend test`):** **43/43 passed** across 5 suites (`courseModels.test.js` 5, `courses.test.js` 12 blocks, `cv.test.js` 5, `discussions.test.js` 6, `jobPost.test.js` 11, `skill.test.js` 4).
-- **Frontend unit tests (`node --test frontend/tests/*.test.mjs`):** **6/6 passed** across 3 suites (`courseFrontend.test.mjs` 4, `cvSessionIsolation.test.mjs` 2).
-- **Frontend production build (`npm --prefix frontend run build`):** Exited `0` (`vite build`, 1,717 modules transformed in 854ms).
-- **Live Browser Verification (isolated smoke servers `:5050` / `:5175`):**
-  - **Instructor:** Role gate when signed out, dev sign-in as `Farhan Chowdhury`, draft creation (`/instructor/courses/new`), draft list (`Draft` badge), resume draft edit, add Module 1 with 1 preview lesson + 1 protected non-preview lesson, submit for approval -> `Pending Approval`. *(Note on Step 6 thumbnail upload: `<input type="file">` was present on `/instructor/courses/:id/edit`, while browser sandbox `setInputFiles('thumb.png')` failed because the initial `about:blank` -> `http://localhost:5175` navigation wiped `browser_sandbox/uploads/`; server-enforced `POST /api/uploads/thumbnail` is verified via `courses.test.js` #21 and `courseFrontend.test.mjs`.)*
-  - **Admin:** Switched to `Samira Tasnim (Admin)`, opened `/admin/courses/approvals`, inspected pending course, approved & published, confirmed queue cleared.
-  - **Public:** Opened `/courses` and verified cards (`BDT 1,200` and `Free`); opened `/courses/:id` and verified ONLY the preview lesson rendered.
-  - **Learner:** Switched to `Arif Hasan (Learner)`, opened `/my-learning`, confirmed newly approved course opened in `Preview Mode (Not Enrolled)` without exposing `RESTRICTED_CHAPTER_2_SECRET`, and confirmed pre-seeded `Enrolled Smoke Course: MERN Backend` (`Enrollment` record) unlocked `Enrolled · Full Access` (`ENROLLED_FULL_ACCESS_VERIFIED`).
-  - **Regression & Mobile (`390x844`):** Verified `/`, `/recruiter/jobs`, `/cv`, `/forum`, mobile `Workspace tabs` navigation, zero horizontal overflow, and zero console errors.
+1. **`9d7aa61` — Course Serialization Privacy (`fix(course): omit instructor email from non-admin course responses`):**
+   - Updated `serializeCourse()` in `backend/controllers/courseController.js` to resolve `instructor` summary before deleting both `publishedSnapshot` and top-level `instructorEmail` from every serialized response.
+   - `instructor.email` is now included **only** when explicitly enabled via `{ includeEmail: true }` in admin `GET /api/admin/courses/pending`, and is completely omitted (alongside top-level `instructorEmail`) from public catalog (`GET /api/courses`), public details (`GET /api/courses/:id`), learner player (`GET /api/courses/:id/content`, including approved `publishedSnapshot`), and instructor responses.
+   - Added regression test `22` in `backend/tests/courses.test.js` covering public, learner preview, live enrolled, snapshot-backed enrolled, and admin pending endpoints.
+2. **`dfb405f` — Learner Session & Course Isolation (`fix(course-ui): isolate course player state across learner sessions and course changes`):**
+   - Created `frontend/src/utils/coursePlayerScope.js` (`buildPlayerScopeKey`, `getScopedPlayerView`, `pickInitialLessonKey`, `fetchScopedCourseContent`).
+   - Updated `frontend/src/pages/courses/CoursePlayerPage.jsx` to derive rendered course/preview/lesson state synchronously against the active `(courseId, userId, role, token)` scope, reset state and abort in-flight requests via `AbortController` on any persona/session/course switch, and ignore delayed stale responses (`CourseDetailPage.jsx` also clears stale course state and aborts on `:id` change).
+   - Added unit regression coverage in `frontend/tests/coursePlayerIsolation.test.mjs`.
 
 ---
 
-## 4. Remaining Work & Next Phases
+## 4. Verification Results (Phase 3.1)
+
+- **Backend tests (`npm --prefix backend test`):** **44/44 passed** across 5 suites (`courseModels.test.js` 5, `courses.test.js` 13 blocks including test #21 upload security & #22 email privacy, `cv.test.js` 5, `discussions.test.js` 6, `jobPost.test.js` 11, `skill.test.js` 4).
+- **Frontend unit tests (`node --test frontend/tests/*.test.mjs`):** **8/8 passed** across 4 suites (`courseFrontend.test.mjs` 4, `coursePlayerIsolation.test.mjs` 2, `cvSessionIsolation.test.mjs` 2).
+- **Frontend production build (`npm --prefix frontend run build`):** Exited `0` (`vite build`, 1,718 modules transformed in 897ms).
+- **Live Browser Verification (isolated smoke servers `:5050` / `:5175`):**
+  - Verified `/courses/:id` DOM and JSON (`/api/courses`, `/api/courses/:id`, `/api/courses/:id/content`) omit `instructorEmail` and `instructor.email` completely while still displaying instructor name.
+  - Verified mid-flight isolation with 1000ms `/content` latency on the scratch smoke server: switching `Arif Hasan (Learner)` -> `Nusrat Jahan (Learner)` cleared `Enrolled · Full Access` / private lesson content immediately (observed `"Loading course lessons..."` at 344ms) before landing on `Preview Mode (Not Enrolled)`.
+  - Verified SPA cross-course switch (`Course A -> Course B`) cleared Course A lessons immediately during pending fetch (observed `"Loading course lessons..."` at 407ms) and rendered Course B, and verified Sign Out cleared player lessons cleanly with zero console/page errors.
+- **Thumbnail Upload Status:** Live browser Cloudinary upload (`POST /api/uploads/thumbnail`) remains **unverified** in Phase 3.1 because no `backend/.env` or Cloudinary test credentials exist in this worktree (`NO_BACKEND_ENV_FILE`). Server-enforced upload checks (byte size, magic bytes, folder isolation, Bearer auth, secret omission) remain verified via automated checks (`backend/tests/courses.test.js` #21 and `frontend/tests/courseFrontend.test.mjs`).
+
+*(Earlier Phase 3 baseline verification: 43/43 backend tests, 6/6 frontend unit tests, Stitch E2E Instructor/Admin/Public/Learner/Mobile/Regression flows on `8489e8e3`.)*
+
+---
+
+## 5. Remaining Work & Next Phases
 
 - **Phase 4:** Integrate `CareerTrack` CRUD/publish backend (`trackController.js`, `trackRoutes.js`) and Stitch Career Tracks UI.
 - **Phase 5:** Integrate Coupons (`Coupon`, `CouponUsage`, `CouponUserLimit`), `Subscription`, SSLCommerz checkout/callbacks + replica-set transaction support, and real `GET /api/payments/enrollments` wiring in `/my-learning`.
 - **Phase 6:** Replace Discussion Forum's `DEMO_COURSES` with live approved `Course` records from MongoDB.
-- **Manual Interactive Follow-up:** Run an interactive browser thumbnail file upload check against `POST /api/uploads/thumbnail` with live or local Cloudinary credentials when interactive file selection is available.
+- **Manual Follow-up:** Run an interactive browser thumbnail file upload check against `POST /api/uploads/thumbnail` once valid Cloudinary credentials are configured in local `backend/.env`.

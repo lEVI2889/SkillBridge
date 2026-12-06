@@ -188,20 +188,22 @@ frontend/
 - **Upload Enforcement Limitation:** Direct browser-to-Cloudinary uploads via `GET /api/uploads/cloudinary-signature` enforce `folder` and `allowed_formats` in the HMAC signature, **not** actual uploaded byte size (query `fileSize` is only a client pre-check). For guaranteed byte-size and magic-byte enforcement without relying on a Cloudinary Upload Preset (`CLOUDINARY_UPLOAD_PRESET`), use **`POST /api/uploads/thumbnail`**.
 - **Dev Admin Persona:** `Samira Tasnim (Admin)` (`640000000000000000000006`, `role: 'admin'`) added to `backend/routes/authRoutes.js` (`/api/auth/dev-login`, disabled with `404` when `NODE_ENV === 'production'`).
 - **Environment Variables (`backend/.env.example`):** Optional `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `CLOUDINARY_UPLOAD_PRESET` (upload endpoints return `503` cleanly when core keys are unconfigured); existing `MAX_FILE_SIZE` (default `5242880`) enforces `POST /api/uploads/thumbnail` limits.
-- **Testing:** Run `npm --prefix backend test` (`node --test tests/*.test.js` executes `courseModels.test.js` and `courses.test.js` alongside CV, Forum, JobPost, and Skill suites), `node --test frontend/tests/*.test.mjs` (`courseFrontend.test.mjs`, `cvSessionIsolation.test.mjs`), and `npm --prefix frontend run build`.
+- **Testing:** Run `npm --prefix backend test` (`node --test tests/*.test.js` executes `courseModels.test.js` and `courses.test.js` alongside CV, Forum, JobPost, and Skill suites), `node --test frontend/tests/*.test.mjs` (`courseFrontend.test.mjs`, `coursePlayerIsolation.test.mjs`, `cvSessionIsolation.test.mjs`), and `npm --prefix frontend run build`.
 
 ---
 
-## 10. Phase 3 Addition — Integrated Stitch Frontend Course Module (`integration/course-module`)
+## 10. Phase 3 / Phase 3.1 Addition — Integrated Stitch Frontend Course Module (`integration/course-module`)
 
 ### Integrated Frontend Files (`frontend/src/`)
 - `api/client.js`: Added Course/Admin/Approval API methods plus `uploadWithProgress` (`POST /api/uploads/thumbnail`, `thumbnail` FormData field, Bearer `skillbridge_dev_token`, `AbortController`).
 - `components/LocalDevAuthBar.jsx`: Shared Stitch `LocalDevAuthBar` & `RoleGateNotice` components.
 - `components/Navbar.jsx`, `components/RoleSwitcherModal.jsx`, `App.jsx`: Added `/courses`, `/courses/:id`, `/courses/:id/learn`, `/my-learning`, `/instructor/courses`, `/instructor/courses/new`, `/instructor/courses/:id/edit`, `/admin/courses/approvals`, replacing the `/courses` pending placeholder while keeping `/`, `/recruiter/jobs`, `/cv`, `/forum` intact.
-- `utils/courseValidation.js`: `validateCourseForm`, `formatBdtPrice`, `isValidHttpUrl`, and `COURSE_STATUS_META`.
+- `utils/courseValidation.js`, `utils/coursePlayerScope.js`: Form/URL/pricing validation helpers and synchronous session/course player scope isolation (`buildPlayerScopeKey`, `getScopedPlayerView`, `fetchScopedCourseContent`) with `AbortController` cleanup.
 - `components/courses/{CourseEditorForm.jsx,ThumbnailUpload.jsx}`: Stitch course editor reusing shared `SkillSelector` + server-enforced thumbnail upload.
-- `pages/courses/{CoursesCatalogPage.jsx,CourseDetailPage.jsx,CoursePlayerPage.jsx,MyLearningPage.jsx,InstructorCoursesPage.jsx,InstructorCourseEditorPage.jsx,AdminApprovalsPage.jsx}`: Public catalog & preview detail, learner player (preview vs server-verified enrolled access), instructor studio/editor, and admin approval dashboard.
-- `tests/courseFrontend.test.mjs`: Frontend unit checks covering `courseValidation.js` and `api.uploadCourseThumbnail` / `api.listPendingCourses`.
+- `pages/courses/{CoursesCatalogPage.jsx,CourseDetailPage.jsx,CoursePlayerPage.jsx,MyLearningPage.jsx,InstructorCoursesPage.jsx,InstructorCourseEditorPage.jsx,AdminApprovalsPage.jsx}`: Public catalog & preview detail, session-isolated learner player (preview vs server-verified enrolled access), instructor studio/editor, and admin approval dashboard.
+- `backend/controllers/courseController.js`: `serializeCourse()` omits both top-level `instructorEmail` and nested `instructor.email` from public, learner (`content` + `publishedSnapshot`), and instructor responses, exposing `instructor.email` only to authenticated admins in `GET /api/admin/courses/pending`.
+- `frontend/tests/{courseFrontend.test.mjs,coursePlayerIsolation.test.mjs}`: Frontend unit checks covering `courseValidation.js`, `api.uploadCourseThumbnail`, `api.listPendingCourses`, synchronous scope clearing, and mid-flight abort/stale discard.
 
 ### Scope Boundaries Remaining
 - `CareerTrack` CRUD/UI (**Phase 4**), Coupons/Checkout/SSLCommerz/`/api/payments/enrollments` (**Phase 5**), and wiring Forum `DEMO_COURSES` to real approved courses (**Phase 6**) remain deferred.
+- Live browser `POST /api/uploads/thumbnail` verification requires valid Cloudinary credentials in local `backend/.env` (no credentials are bundled in the repository).
