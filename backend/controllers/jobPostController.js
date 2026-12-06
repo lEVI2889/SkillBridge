@@ -170,17 +170,32 @@ async function validateJobPayload(body, { isCreate = true } = {}) {
 }
 
 function assertOwnership(job, userId) {
-  return String(job.recruiter) === String(userId);
+  return job.source !== 'adzuna' && Boolean(job.recruiter) && String(job.recruiter) === String(userId);
 }
 
 async function listPublicJobs(req, res, next) {
   try {
-    const filter = {};
-    if (req.query.status === 'open' || req.query.status === 'closed') {
-      filter.status = req.query.status;
-    } else {
-      filter.status = 'open';
-    }
+    const requestedStatus = req.query.status === 'closed' ? 'closed' : 'open';
+    const now = new Date();
+    // Imported jobs with no closing date (deadline: null) stay open; elapsed closing dates are excluded from open results.
+    const filter =
+      requestedStatus === 'closed'
+        ? {
+            $or: [
+              { status: 'closed' },
+              { source: 'adzuna', deadline: { $ne: null, $lte: now } },
+            ],
+          }
+        : {
+            $or: [
+              { source: { $ne: 'adzuna' }, status: 'open' },
+              {
+                source: 'adzuna',
+                status: 'open',
+                $or: [{ deadline: null }, { deadline: { $gt: now } }],
+              },
+            ],
+          };
 
     const jobs = await JobPost.find(filter)
       .populate('requiredSkills', SKILL_POPULATE_FIELDS)
@@ -196,7 +211,7 @@ async function listPublicJobs(req, res, next) {
 
 async function listMyJobs(req, res, next) {
   try {
-    const jobs = await JobPost.find({ recruiter: req.user.id })
+    const jobs = await JobPost.find({ recruiter: req.user.id, source: { $ne: 'adzuna' } })
       .populate('requiredSkills', SKILL_POPULATE_FIELDS)
       .populate('niceToHaveSkills', SKILL_POPULATE_FIELDS)
       .sort({ createdAt: -1 })
