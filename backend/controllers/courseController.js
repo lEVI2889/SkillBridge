@@ -276,9 +276,15 @@ function resolveInstructorSummary(doc, { includeEmail = false } = {}) {
 
 function serializeCourse(course, options = {}) {
   const plain = typeof course.toObject === 'function' ? course.toObject() : { ...course };
+  const resolvedInstructor = plain.instructor
+    ? resolveInstructorSummary(plain, options)
+    : undefined;
+
   delete plain.publishedSnapshot;
-  if (plain.instructor) {
-    plain.instructor = resolveInstructorSummary(plain, options);
+  delete plain.instructorEmail;
+
+  if (resolvedInstructor) {
+    plain.instructor = resolvedInstructor;
   }
   return plain;
 }

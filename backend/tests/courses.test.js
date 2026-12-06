@@ -1160,4 +1160,105 @@ describe('Course Management, Admin Approval & Upload Security API', () => {
       else delete process.env.CLOUDINARY_UPLOAD_PRESET;
     }
   });
+
+  it('22. omits top-level instructorEmail and nested instructor.email from public and learner responses while keeping admin pending contact email', async () => {
+    const createPending = await api('/api/courses', {
+      method: 'POST',
+      token: instructor1Token,
+      body: {
+        title: 'Privacy Serialization Audit Course',
+        description: 'Ensures instructor email is stripped outside admin review responses.',
+        level: 'beginner',
+        skills: [seededSkillIds[0]],
+        price: 0,
+        isFree: true,
+        sections: buildCompleteSections(),
+        submitForApproval: true,
+      },
+    });
+    assert.equal(createPending.status, 201);
+    const privacyCourseId = createPending.data.course._id;
+    assert.equal('instructorEmail' in createPending.data.course, false);
+    assert.equal(createPending.data.course.instructor.email, undefined);
+
+    // Admin pending queue MUST retain nested instructor.email and omit top-level instructorEmail
+    const adminPendingRes = await api('/api/admin/courses/pending', { token: adminToken });
+    assert.equal(adminPendingRes.status, 200);
+    const pendingMatch = adminPendingRes.data.courses.find((c) => c._id === privacyCourseId);
+    assert.ok(pendingMatch);
+    assert.equal('instructorEmail' in pendingMatch, false);
+    assert.equal(pendingMatch.instructor.email, 'farhan.instructor@skillbridge.local');
+
+    // Approve course
+    const approveRes = await api(`/api/admin/courses/${privacyCourseId}/review`, {
+      method: 'POST',
+      token: adminToken,
+      body: { decision: 'approve' },
+    });
+    assert.equal(approveRes.status, 200);
+
+    // Public catalog & public detail must omit both instructorEmail and instructor.email
+    const publicListRes = await api('/api/courses');
+    assert.equal(publicListRes.status, 200);
+    const listMatch = publicListRes.data.courses.find((c) => c._id === privacyCourseId);
+    assert.ok(listMatch);
+    assert.equal('instructorEmail' in listMatch, false);
+    assert.equal(listMatch.instructor.email, undefined);
+
+    const publicDetailRes = await api(`/api/courses/${privacyCourseId}`);
+    assert.equal(publicDetailRes.status, 200);
+    assert.equal('instructorEmail' in publicDetailRes.data.course, false);
+    assert.equal(publicDetailRes.data.course.instructor.email, undefined);
+    assert.ok(publicDetailRes.data.course.instructor.name);
+
+    // Unenrolled learner preview must omit both instructorEmail and instructor.email
+    const previewRes = await api(`/api/courses/${privacyCourseId}/content`, {
+      token: learner2Token,
+    });
+    assert.equal(previewRes.status, 200);
+    assert.equal(previewRes.data.previewOnly, true);
+    assert.equal('instructorEmail' in previewRes.data.course, false);
+    assert.equal(previewRes.data.course.instructor.email, undefined);
+
+    // Enrolled learner content (live approved) must omit both instructorEmail and instructor.email
+    await Enrollment.create({
+      learner: '640000000000000000000003',
+      course: privacyCourseId,
+      status: 'active',
+    });
+    const enrolledRes = await api(`/api/courses/${privacyCourseId}/content`, {
+      token: learner1Token,
+    });
+    assert.equal(enrolledRes.status, 200);
+    assert.equal(enrolledRes.data.previewOnly, false);
+    assert.equal('instructorEmail' in enrolledRes.data.course, false);
+    assert.equal(enrolledRes.data.course.instructor.email, undefined);
+
+    // Edit approved course to pending re-review -> served publishedSnapshot must ALSO omit emails
+    const pendingEdit = await api(`/api/courses/${privacyCourseId}`, {
+      method: 'PUT',
+      token: instructor1Token,
+      body: {
+        title: 'Privacy Serialization Audit Course v2',
+        description: 'Re-submitted revision verifying snapshot privacy serialization.',
+        level: 'beginner',
+        skills: [seededSkillIds[0]],
+        price: 0,
+        isFree: true,
+        sections: buildCompleteSections(),
+        submitForApproval: true,
+      },
+    });
+    assert.equal(pendingEdit.status, 200);
+    assert.equal(pendingEdit.data.course.status, 'pending');
+
+    const snapshotRes = await api(`/api/courses/${privacyCourseId}/content`, {
+      token: learner1Token,
+    });
+    assert.equal(snapshotRes.status, 200);
+    assert.equal(snapshotRes.data.previewOnly, false);
+    assert.equal('instructorEmail' in snapshotRes.data.course, false);
+    assert.equal(snapshotRes.data.course.instructor.email, undefined);
+    assert.ok(snapshotRes.data.course.instructor.name);
+  });
 });
