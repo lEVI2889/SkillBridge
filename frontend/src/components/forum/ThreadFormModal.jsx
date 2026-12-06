@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
+import {
+  buildThreadEditPayload,
+  getCourseCatalogStatus,
+  getForumCourseDisplay,
+} from '../../utils/forumCourseHelpers';
 
 export function ThreadFormModal({
   isOpen,
@@ -7,6 +12,8 @@ export function ThreadFormModal({
   initialThread = null,
   skills = [],
   courses = [],
+  metaLoading = false,
+  metaError = '',
   submitting = false,
   error = '',
   onClose,
@@ -16,9 +23,16 @@ export function ThreadFormModal({
   const [body, setBody] = useState('');
   const [category, setCategory] = useState('general');
   const [courseId, setCourseId] = useState('');
+  const [editNextCourseId, setEditNextCourseId] = useState('');
   const [skillId, setSkillId] = useState('');
   const [skillTags, setSkillTags] = useState([]);
   const [validationError, setValidationError] = useState('');
+
+  const catalogStatus = getCourseCatalogStatus({
+    loading: metaLoading,
+    error: metaError,
+    courses,
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -27,6 +41,7 @@ export function ThreadFormModal({
       setBody(initialThread.body || '');
       setCategory(initialThread.category || 'general');
       setCourseId(initialThread.courseId || '');
+      setEditNextCourseId('');
       setSkillId(initialThread.skillId || '');
       setSkillTags(Array.isArray(initialThread.skillTags) ? initialThread.skillTags : []);
     } else {
@@ -34,6 +49,7 @@ export function ThreadFormModal({
       setBody('');
       setCategory('general');
       setCourseId(courses[0]?._id || '');
+      setEditNextCourseId('');
       setSkillId(skills[0]?._id || '');
       setSkillTags([]);
     }
@@ -70,9 +86,15 @@ export function ThreadFormModal({
       setValidationError('Details must be at least 5 characters.');
       return;
     }
-    if (mode === 'create' && category === 'course' && !courseId) {
-      setValidationError('Please choose a demo course for a Course discussion.');
-      return;
+    if (mode === 'create' && category === 'course') {
+      if (catalogStatus === 'error') {
+        setValidationError('Cannot publish a Course Q&A thread while the course catalog failed to load.');
+        return;
+      }
+      if (catalogStatus === 'empty' || !courseId) {
+        setValidationError('An approved published course is required for a Course Q&A thread.');
+        return;
+      }
     }
     if (mode === 'create' && category === 'skill' && !skillId) {
       setValidationError('Please choose a skill from the catalog for a Skill Q&A thread.');
@@ -81,11 +103,16 @@ export function ThreadFormModal({
 
     setValidationError('');
     if (mode === 'edit') {
-      onSubmit({
-        title: trimmedTitle,
-        body: trimmedBody,
-        skillTags,
-      });
+      onSubmit(
+        buildThreadEditPayload({
+          title: trimmedTitle,
+          body: trimmedBody,
+          skillTags,
+          category,
+          currentCourseId: initialThread?.courseId,
+          nextCourseId: editNextCourseId,
+        })
+      );
       return;
     }
 
@@ -98,6 +125,8 @@ export function ThreadFormModal({
       skillTags,
     });
   }
+
+  const existingCourseDisplay = getForumCourseDisplay(initialThread?.course);
 
   return (
     <div
@@ -179,7 +208,7 @@ export function ThreadFormModal({
                 >
                   <option value="general">General Discussion</option>
                   <option value="skill">Skill Q&amp;A</option>
-                  <option value="course">Course Q&amp;A (Demo Catalog)</option>
+                  <option value="course">Course Q&amp;A</option>
                 </select>
               </div>
 
@@ -189,20 +218,42 @@ export function ThreadFormModal({
                     htmlFor="thread-course-select"
                     className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface"
                   >
-                    Demo Course <span className="text-coral-accent">*</span>
+                    Published Course <span className="text-coral-accent">*</span>
                   </label>
-                  <select
-                    id="thread-course-select"
-                    value={courseId}
-                    onChange={(e) => setCourseId(e.target.value)}
-                    className="w-full rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-high px-3 py-2.5 font-body text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-2 focus:ring-electric-teal"
-                  >
-                    {courses.map((course) => (
-                      <option key={course._id} value={course._id}>
-                        {course.code} — {course.title} (Demo)
-                      </option>
-                    ))}
-                  </select>
+
+                  {catalogStatus === 'error' ? (
+                    <p
+                      role="alert"
+                      className="rounded border border-error/50 bg-light-error-container px-3 py-2 text-body-sm text-light-on-error-container"
+                    >
+                      Could not load published courses ({metaError}). Close this modal and retry.
+                    </p>
+                  ) : catalogStatus === 'loading' ? (
+                    <p className="rounded border border-light-outline-variant px-3 py-2 text-body-sm text-light-on-surface-variant">
+                      Loading published courses...
+                    </p>
+                  ) : catalogStatus === 'empty' ? (
+                    <p
+                      role="status"
+                      className="rounded border border-warning/40 bg-warning/10 px-3 py-2 text-body-sm text-light-on-surface dark:text-dark-on-surface"
+                    >
+                      No published courses are available yet. Select General or Skill Q&amp;A, or try again after a course is approved.
+                    </p>
+                  ) : (
+                    <select
+                      id="thread-course-select"
+                      value={courseId}
+                      onChange={(e) => setCourseId(e.target.value)}
+                      className="w-full rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-high px-3 py-2.5 font-body text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-2 focus:ring-electric-teal"
+                    >
+                      {courses.map((course) => (
+                        <option key={course._id} value={course._id}>
+                          {course.title}
+                          {course.level ? ` (${course.level})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
               )}
 
@@ -230,11 +281,46 @@ export function ThreadFormModal({
               )}
             </div>
           ) : (
-            <div className="rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-high px-3.5 py-2 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Category:{' '}
-              <strong className="capitalize text-light-on-surface dark:text-dark-on-surface">
-                {category === 'course' ? 'Course Q&A (Demo)' : category === 'skill' ? 'Skill Q&A' : 'General'}
-              </strong>
+            <div className="flex flex-col gap-2 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-high px-3.5 py-2.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              <div>
+                Category:{' '}
+                <strong className="text-light-on-surface dark:text-dark-on-surface">
+                  {category === 'course'
+                    ? 'Course Q&A'
+                    : category === 'skill'
+                    ? 'Skill Q&A'
+                    : 'General'}
+                </strong>
+                {existingCourseDisplay && (
+                  <span> · {existingCourseDisplay.label}</span>
+                )}
+              </div>
+
+              {category === 'course' && courses.length > 0 && (
+                <div className="flex flex-col gap-1 pt-1">
+                  <label
+                    htmlFor="thread-edit-course-select"
+                    className="font-label text-label-sm text-light-on-surface dark:text-dark-on-surface"
+                  >
+                    Optional: reassign to an active published course (leave unchanged to keep existing link)
+                  </label>
+                  <select
+                    id="thread-edit-course-select"
+                    value={editNextCourseId}
+                    onChange={(e) => setEditNextCourseId(e.target.value)}
+                    className="rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-3 py-1.5 font-body text-body-sm"
+                  >
+                    <option value="">
+                      Keep current course ({initialThread?.course?.title || 'existing link'})
+                    </option>
+                    {courses.map((c) => (
+                      <option key={c._id} value={c._id}>
+                        {c.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
           )}
 
@@ -294,8 +380,11 @@ export function ThreadFormModal({
             </button>
             <button
               type="submit"
-              disabled={submitting}
-              className="px-5 py-2 rounded bg-light-secondary dark:bg-dark-primary text-light-on-secondary dark:text-dark-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-60"
+              disabled={
+                submitting ||
+                (mode === 'create' && category === 'course' && catalogStatus !== 'ready')
+              }
+              className="px-5 py-2 rounded bg-light-secondary dark:bg-dark-primary text-light-on-secondary dark:text-dark-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-50"
             >
               {submitting ? 'Saving...' : mode === 'edit' ? 'Save Changes' : 'Publish Thread'}
             </button>

@@ -1,7 +1,9 @@
 const { readDB, writeDB, resetDB, generateId } = require('../store/jsonStore');
 const {
   getCoursesList,
-  getCourseById,
+  getApprovedCourseById,
+  getForumCoursesLookup,
+  resolveThreadCourseSummary,
   getSkillsList,
   getSkillById,
   getSkillsMap,
@@ -10,7 +12,7 @@ const {
 const { canEditOrDeletePost, canAcceptAnswer } = require('../utils/permissions');
 const { isDevAuthEnabled } = require('../../../middleware/auth');
 
-function enrichThread(thread, votes, currentUserId, skillsMap) {
+function enrichThread(thread, votes, currentUserId, skillsMap, courseLookupMap = new Map()) {
   const tagDetails = (thread.skillTags || [])
     .map((id) => skillsMap.get(String(id)))
     .filter(Boolean);
@@ -18,7 +20,7 @@ function enrichThread(thread, votes, currentUserId, skillsMap) {
   return {
     ...thread,
     author: resolveAuthor(thread.authorId, thread.authorSnapshot),
-    course: thread.courseId ? getCourseById(thread.courseId) : null,
+    course: resolveThreadCourseSummary(thread, courseLookupMap),
     skill: thread.skillId ? skillsMap.get(String(thread.skillId)) || null : null,
     skillTagDetails: tagDetails,
     hasUpvoted: currentUserId
@@ -34,10 +36,10 @@ function enrichThread(thread, votes, currentUserId, skillsMap) {
 
 exports.getMeta = async (req, res, next) => {
   try {
-    const skills = await getSkillsList();
+    const [courses, skills] = await Promise.all([getCoursesList(), getSkillsList()]);
     return res.json({
-      courses: getCoursesList(),
-      coursesAreDemo: true,
+      courses,
+      coursesAreDemo: false,
       skills,
       devResetEnabled: isDevAuthEnabled(),
     });
@@ -110,7 +112,10 @@ exports.listThreads = async (req, res, next) => {
     }
 
     const currentUserId = req.user ? req.user.id : null;
-    const enriched = list.map((t) => enrichThread(t, db.votes, currentUserId, skillsMap));
+    const courseLookupMap = await getForumCoursesLookup(list);
+    const enriched = list.map((t) =>
+      enrichThread(t, db.votes, currentUserId, skillsMap, courseLookupMap)
+    );
     return res.json({ threads: enriched });
   } catch (err) {
     return next(err);
@@ -137,15 +142,19 @@ exports.createThread = async (req, res, next) => {
     }
 
     let resolvedCourseId = null;
+    let courseTitleSnapshot = null;
+    let resolvedCourseSummary = null;
     let resolvedSkillId = null;
 
     if (category === 'course') {
-      if (!courseId || !getCourseById(courseId)) {
+      resolvedCourseSummary = await getApprovedCourseById(courseId);
+      if (!courseId || !resolvedCourseSummary) {
         return res
           .status(400)
-          .json({ message: 'Please select a valid course for a course thread' });
+          .json({ message: 'Please select an approved published course for a course thread' });
       }
-      resolvedCourseId = courseId;
+      resolvedCourseId = resolvedCourseSummary._id;
+      courseTitleSnapshot = resolvedCourseSummary.title;
     }
 
     if (category === 'skill') {
@@ -174,6 +183,7 @@ exports.createThread = async (req, res, next) => {
       body: String(body).trim(),
       category,
       courseId: resolvedCourseId,
+      ...(courseTitleSnapshot ? { courseTitleSnapshot } : {}),
       skillId: resolvedSkillId,
       skillTags: validSkillTags,
       authorId: req.user.id,
@@ -193,8 +203,12 @@ exports.createThread = async (req, res, next) => {
     db.threads.push(newThread);
     writeDB(db);
 
+    const courseLookupMap = resolvedCourseSummary
+      ? new Map([[String(resolvedCourseSummary._id), { ...resolvedCourseSummary, status: 'approved' }]])
+      : new Map();
+
     return res.status(201).json({
-      thread: enrichThread(newThread, db.votes, req.user.id, skillsMap),
+      thread: enrichThread(newThread, db.votes, req.user.id, skillsMap, courseLookupMap),
     });
   } catch (err) {
     return next(err);
@@ -235,8 +249,9 @@ exports.getThreadDetail = async (req, res, next) => {
         return new Date(a.createdAt) - new Date(b.createdAt);
       });
 
+    const courseLookupMap = await getForumCoursesLookup([thread]);
     return res.json({
-      thread: enrichThread(thread, db.votes, currentUserId, skillsMap),
+      thread: enrichThread(thread, db.votes, currentUserId, skillsMap, courseLookupMap),
       replies,
     });
   } catch (err) {
@@ -247,7 +262,7 @@ exports.getThreadDetail = async (req, res, next) => {
 exports.updateThread = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { title, body, skillTags } = req.body || {};
+    const { title, body, skillTags, courseId } = req.body || {};
     const skillsMap = await getSkillsMap();
     const db = readDB(Array.from(skillsMap.values()));
 
@@ -260,6 +275,25 @@ exports.updateThread = async (req, res, next) => {
       return res
         .status(403)
         .json({ message: 'Only the thread author can edit this thread' });
+    }
+
+    if (
+      courseId !== undefined &&
+      String(courseId || '') !== String(thread.courseId || '')
+    ) {
+      if (thread.category !== 'course') {
+        return res
+          .status(400)
+          .json({ message: 'Only course threads can link to a course' });
+      }
+      const nextCourse = await getApprovedCourseById(courseId);
+      if (!courseId || !nextCourse) {
+        return res.status(400).json({
+          message: 'Please select an approved published course when changing the course link',
+        });
+      }
+      thread.courseId = nextCourse._id;
+      thread.courseTitleSnapshot = nextCourse.title;
     }
 
     if (title !== undefined) {
@@ -286,8 +320,9 @@ exports.updateThread = async (req, res, next) => {
     thread.updatedAt = new Date().toISOString();
     writeDB(db);
 
+    const courseLookupMap = await getForumCoursesLookup([thread]);
     return res.json({
-      thread: enrichThread(thread, db.votes, req.user.id, skillsMap),
+      thread: enrichThread(thread, db.votes, req.user.id, skillsMap, courseLookupMap),
     });
   } catch (err) {
     return next(err);
