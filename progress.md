@@ -221,3 +221,23 @@
 - `node --test frontend/tests/*.test.mjs`: **17/17 passed** across 7 suites.
 - `npm --prefix frontend run build`: exited `0` (`vite build`, 1,727 modules).
 - Live Adzuna API import remains **pending local Adzuna credentials** (`ADZUNA_APP_ID`, `ADZUNA_APP_KEY` not present in local environment).
+
+---
+
+## 15. Work Completed in Module 2 · Member 2 · Phase 2 (`feature/m2-m2-adzuna-import`)
+
+**Author:** Abu Musa Rohan (Member-2)  
+**Date:** 2026-12-06  
+**Worktree Path:** `/Users/levi/Desktop/Study/10th Semester/471/SkillBridge-M2-Adzuna`  
+**Feature Branch:** `feature/m2-m2-adzuna-import`  
+**Phase 1 Baseline Commit:** `05654a7c8a734c2a021e3c256ae33baaf65cf956`
+
+1. **`0597943` — Public Jobs UI Display for Imported Adzuna & Recruiter Listings (`feat(jobs-ui): render Adzuna market labels, honest salaries/dates, and external apply links`):**
+   - Added `frontend/src/utils/jobDisplayHelpers.js` (`formatJobSalary`, `formatJobType`, `formatJobDeadline`, `getProviderMarketLabel`, `getJobEmployerName`, `getSafeExternalApplyUrl`).
+   - Updated `frontend/src/pages/HomepagePage.jsx` (`#jobs`) to render each listing's actual currency and one-sided/complete ranges, `"Salary not disclosed"` when both salary bounds are `null`, `"Type not specified"` and `"No closing date"` when omitted, `Adzuna • <marketLabel>` badges (e.g., `Adzuna • United Kingdom (gb)`), `companyName` on imported listings, and `Apply on Adzuna` links strictly for validated HTTP(S) `externalUrl`s while preserving recruiter post rendering and `/recruiter/jobs` management.
+   - Added `frontend/tests/jobDisplay.test.mjs` (4 unit tests across salary, date/type, market/employer labeling, and apply URL safety).
+
+### Pre-Verification Checks (M2·M2 Phase 2)
+- `node --test frontend/tests/jobDisplay.test.mjs`: **4/4 passed**.
+- `node --test frontend/tests/*.test.mjs`: **21/21 passed** across 8 suites.
+- `npm --prefix frontend run build`: exited `0` (`vite build`, 1,728 modules).
