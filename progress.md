@@ -155,6 +155,25 @@
 
 ---
 
-## 11. Remaining Verification & External Service Gaps
+## 11. Work Completed in Phase 6.1 (Ambiguous Gateway Initialization Hardening — `d155c24`)
+
+- **Persisted Pre-Gateway Initialization Attempt (`backend/models/Payment.js`, `backend/controllers/paymentController.js`):**
+  - Added `gatewayInitState` (`enum: ['local_only', 'init_attempted', 'initialized', 'unknown']`, schema default `'unknown'`) and `gatewayInitAttemptedAt` to `Payment`.
+  - New pending checkouts start as `'local_only'` (`gatewaySessionInitialized: false`) and atomically persist `gatewayInitState: 'init_attempted'` + `gatewayInitAttemptedAt` **before** calling `getGatewayAdapter().initSession(payload)`.
+  - Pre-gateway failures (e.g. missing gateway configuration or failure to mark `init_attempted`) release coupon reservations immediately without gateway contact.
+  - Ambiguous outcomes after `'init_attempted'` (such as an `initSession` timeout or a DB failure to record `gatewayInitState: 'initialized'` / `gatewaySessionInitialized: true`) leave `Payment` in `status: 'pending'` (`gatewayInitState: 'init_attempted'`) and preserve the coupon reservation (`Coupon`, `CouponUserLimit`, `CouponUsage`) until reconciled.
+- **Conservative Reconciliation (`reconcileExpiredPendingPayments`):**
+  - Uses `isKnownLocalOnlyPayment()` so only checkouts proven local (`gatewayInitState === 'local_only'`, `!gatewayInitAttemptedAt`, `gatewaySessionInitialized !== true`) skip `reconcileWithGateway()`.
+  - Older pending records lacking `gatewayInitState` or marked `'unknown'` are treated conservatively and queried via `reconcileWithGateway()` before releasing reservations: verified `VALID` payments fulfill idempotently, verified `FAILED`/`CANCELLED`/`EXPIRED` payments release reservations cleanly, and inconclusive/unreachable lookups remain `'pending'` for retry.
+- **Regression Coverage (`backend/tests/payments.test.js`):**
+  - Expanded test `7C` for explicit `'local_only'` unattempted checkouts and added test `8` covering pre-gateway config failure (`503`), initialization timeout (`502`) + inconclusive `PENDING` lookup + later verified `VALID` recovery, post-gateway DB write failure (`502`) + later `FAILED` release, and conservative reconciliation of legacy pending records lacking `gatewayInitState`.
+- **Verification Results:**
+  - `npm --prefix backend test`: **59/59 passed** across 7 suites (`courseModels.test.js` 5, `courses.test.js` 13, `cv.test.js` 5, `discussions.test.js` 7, `jobPost.test.js` 11, `payments.test.js` 8 with mocked gateway + `MongoMemoryReplSet`, `skill.test.js` 4, `tracks.test.js` 6).
+  - `node --test frontend/tests/*.test.mjs`: **17/17 passed** across 7 suites (`courseFrontend.test.mjs` 4, `coursePlayerIsolation.test.mjs` 2, `cvSessionIsolation.test.mjs` 2, `forumCourseFrontend.test.mjs` 3, `paymentFrontend.test.mjs` 2, `trackFrontend.test.mjs` 4).
+  - `npm --prefix frontend run build`: exited `0` (`vite build`, 1,727 modules).
+
+---
+
+## 12. Remaining Verification & External Service Gaps
 
 - Live external SSLCommerz sandbox and Cloudinary uploads remain **pending external service verification** until valid `SSL_COMMERZ_STORE_ID`, `SSL_COMMERZ_STORE_PASSWORD`, and Cloudinary credentials are configured in local `backend/.env`.
