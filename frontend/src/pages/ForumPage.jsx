@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowUp,
   Award,
   CheckCircle2,
   ChevronLeft,
+  ExternalLink,
   Info,
   LogOut,
   MessageSquare,
@@ -21,12 +22,16 @@ import { api } from '../api/client';
 import { ThreadCard, formatRelativeTime, getCategoryLabel } from '../components/forum/ThreadCard';
 import { ReplyCard } from '../components/forum/ReplyCard';
 import { ThreadFormModal } from '../components/forum/ThreadFormModal';
+import {
+  getCourseCatalogStatus,
+  getForumCourseDisplay,
+} from '../utils/forumCourseHelpers';
 
 const CATEGORY_TABS = [
   { key: 'all', label: 'All Topics' },
   { key: 'general', label: 'General' },
   { key: 'skill', label: 'Skill Q&A' },
-  { key: 'course', label: 'Course (Demo)' },
+  { key: 'course', label: 'Course Q&A' },
 ];
 
 export default function ForumPage({
@@ -43,9 +48,11 @@ export default function ForumPage({
   const [meta, setMeta] = useState({
     skills: [],
     courses: [],
-    coursesAreDemo: true,
+    coursesAreDemo: false,
     devResetEnabled: false,
   });
+  const [metaLoading, setMetaLoading] = useState(true);
+  const [metaError, setMetaError] = useState('');
   const [threads, setThreads] = useState([]);
   const [loadingThreads, setLoadingThreads] = useState(true);
   const [threadsError, setThreadsError] = useState('');
@@ -120,23 +127,34 @@ export default function ForumPage({
     setConfirmDeleteThread(false);
   }, [authKey]);
 
-  useEffect(() => {
+  const loadMeta = useCallback(() => {
     const controller = new AbortController();
+    setMetaLoading(true);
+    setMetaError('');
     api
       .getDiscussionMeta({ signal: controller.signal })
       .then((res) => {
+        if (controller.signal.aborted) return;
         setMeta({
           skills: Array.isArray(res.skills) ? res.skills : [],
           courses: Array.isArray(res.courses) ? res.courses : [],
-          coursesAreDemo: Boolean(res.coursesAreDemo ?? true),
+          coursesAreDemo: Boolean(res.coursesAreDemo ?? false),
           devResetEnabled: Boolean(res.devResetEnabled),
         });
       })
       .catch((err) => {
-        if (err.name === 'AbortError') return;
+        if (err.name === 'AbortError' || controller.signal.aborted) return;
+        setMetaError(err.message || 'Could not load course & skill metadata.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setMetaLoading(false);
+        }
       });
     return () => controller.abort();
   }, []);
+
+  useEffect(() => loadMeta(), [loadMeta]);
 
   const loadThreads = useCallback(async () => {
     listAbortRef.current?.abort();
@@ -530,13 +548,33 @@ export default function ForumPage({
         </section>
       )}
 
-      {meta.coursesAreDemo && (
-        <div className="flex items-start gap-2.5 rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-4 py-3 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-          <Info className="w-4 h-4 text-electric-teal shrink-0 mt-0.5" aria-hidden="true" />
-          <span>
-            Course tags and course filters marked <strong className="text-light-on-surface dark:text-dark-on-surface">Demo</strong> use placeholder course metadata until the Course Builder module is integrated; skill categories and tags pull live from the shared SkillBridge Skill catalog.
-          </span>
+      {metaError ? (
+        <div
+          role="alert"
+          className="rounded-md border border-error/50 bg-light-error-container px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-light-on-error-container"
+        >
+          <div className="flex items-center gap-2 text-body-sm">
+            <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Failed to load Forum course &amp; skill catalog: {metaError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={loadMeta}
+            className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-light-secondary text-light-on-secondary font-label text-label-sm"
+          >
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Retry Catalog</span>
+          </button>
         </div>
+      ) : (
+        meta.coursesAreDemo && (
+          <div className="flex items-start gap-2.5 rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-4 py-3 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            <Info className="w-4 h-4 text-electric-teal shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              Course tags and course filters marked <strong className="text-light-on-surface dark:text-dark-on-surface">Demo</strong> use placeholder course metadata.
+            </span>
+          </div>
+        )
       )}
 
       {banner && (
@@ -588,21 +626,30 @@ export default function ForumPage({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {category === 'course' && meta.courses.length > 0 && (
-              <select
-                aria-label="Filter by demo course"
-                value={courseId}
-                onChange={(e) => setCourseId(e.target.value)}
-                className="rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-high px-3 py-1.5 font-label text-label-md text-light-on-surface dark:text-dark-on-surface"
-              >
-                <option value="">All Demo Courses</option>
-                {meta.courses.map((c) => (
-                  <option key={c._id} value={c._id}>
-                    {c.code} — {c.title} (Demo)
-                  </option>
-                ))}
-              </select>
-            )}
+            {category === 'course' &&
+              (getCourseCatalogStatus({
+                loading: metaLoading,
+                error: metaError,
+                courses: meta.courses,
+              }) === 'ready' ? (
+                <select
+                  aria-label="Filter by course"
+                  value={courseId}
+                  onChange={(e) => setCourseId(e.target.value)}
+                  className="rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-high px-3 py-1.5 font-label text-label-md text-light-on-surface dark:text-dark-on-surface"
+                >
+                  <option value="">All Courses</option>
+                  {meta.courses.map((c) => (
+                    <option key={c._id} value={c._id}>
+                      {c.title}
+                    </option>
+                  ))}
+                </select>
+              ) : !metaLoading && !metaError ? (
+                <span className="px-3 py-1.5 rounded border border-light-outline-variant dark:border-dark-outline-variant font-body text-body-sm text-light-on-surface-variant">
+                  No published courses yet
+                </span>
+              ) : null)}
 
             {category === 'skill' && meta.skills.length > 0 && (
               <select
@@ -811,11 +858,24 @@ export default function ForumPage({
                     <span className="px-2.5 py-0.5 rounded-full bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container font-label text-label-sm">
                       {getCategoryLabel(detailThread)}
                     </span>
-                    {detailThread.course && (
-                      <span className="px-2 py-0.5 rounded-full bg-light-surface-container-high font-mono text-[11px] text-light-on-surface-variant">
-                        {detailThread.course.code} · Demo
-                      </span>
-                    )}
+                    {detailThread.course &&
+                      (() => {
+                        const display = getForumCourseDisplay(detailThread.course);
+                        if (!display) return null;
+                        return display.isLinkable ? (
+                          <Link
+                            to={display.to}
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high font-label text-[11px] text-coral-accent dark:text-dark-primary hover:underline"
+                          >
+                            <span>{display.label}</span>
+                            <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                          </Link>
+                        ) : (
+                          <span className="px-2.5 py-0.5 rounded-full bg-warning/15 font-label text-[11px] text-warning dark:text-amber-300">
+                            {display.label}
+                          </span>
+                        );
+                      })()}
                     {detailThread.skill && (
                       <span className="px-2 py-0.5 rounded-full bg-light-tertiary-container text-light-on-tertiary-container font-label text-label-sm">
                         {detailThread.skill.name}
@@ -1015,6 +1075,8 @@ export default function ForumPage({
         initialThread={modalMode === 'edit' ? detailThread : null}
         skills={meta.skills}
         courses={meta.courses}
+        metaLoading={metaLoading}
+        metaError={metaError}
         submitting={modalSubmitting}
         error={modalError}
         onClose={() => !modalSubmitting && setIsThreadModalOpen(false)}

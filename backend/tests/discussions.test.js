@@ -6,6 +6,7 @@ const path = require('node:path');
 const { connectDB, disconnectDB } = require('../config/db');
 const { seedSkills } = require('../scripts/seedSkills');
 const Skill = require('../models/Skill');
+const Course = require('../models/Course');
 const app = require('../app');
 
 let server;
@@ -83,17 +84,175 @@ describe('Discussion Forum API (/api/discussions)', () => {
     }
   });
 
-  it('serves shared Skill metadata and explicitly labeled demo courses on /meta and allows public reads', async () => {
-    const metaRes = await api('/api/discussions/meta');
-    assert.equal(metaRes.status, 200);
-    assert.equal(metaRes.data.coursesAreDemo, true);
-    assert.ok(metaRes.data.courses.every((c) => c.isDemo === true));
-    assert.ok(metaRes.data.skills.length >= 20);
+  it('serves live approved courses (or empty catalog) on /meta without leaking emails/sections and keeps legacy demo threads readable', async () => {
+    // Empty published catalog initially returns courses: [], coursesAreDemo: false (200)
+    const emptyMetaRes = await api('/api/discussions/meta');
+    assert.equal(emptyMetaRes.status, 200);
+    assert.equal(emptyMetaRes.data.coursesAreDemo, false);
+    assert.deepEqual(emptyMetaRes.data.courses, []);
+    assert.ok(emptyMetaRes.data.skills.length >= 20);
 
+    // Legacy demo-linked thread remains readable with preserved _id and unavailable demo marker
     const listRes = await api('/api/discussions/threads');
     assert.equal(listRes.status, 200);
     assert.ok(listRes.data.threads.length >= 3);
     assert.ok(listRes.data.threads.every((t) => t.hasUpvoted === false));
+    const legacyDemoThread = listRes.data.threads.find(
+      (t) => t._id === '660000000000000000001001'
+    );
+    assert.ok(legacyDemoThread);
+    assert.equal(legacyDemoThread.course.isDemo, true);
+    assert.equal(legacyDemoThread.course.isAvailable, false);
+    assert.equal(legacyDemoThread.course.unavailableReason, 'legacy-demo');
+  });
+
+  it('wires /meta and thread mutations strictly to approved Course documents while keeping historical/unavailable threads editable', async () => {
+    const now = new Date();
+    const makeCourse = ({ title, status }) =>
+      Course.create({
+        title,
+        description: `${title} — description long enough for forum course wiring tests.`,
+        level: 'intermediate',
+        skills: [seededSkillIds[0]],
+        instructor: '640000000000000000000005',
+        instructorName: 'Farhan Chowdhury (Instructor)',
+        instructorEmail: 'farhan.secret@skillbridge.local',
+        price: 500,
+        isFree: false,
+        status,
+        approvedAt: status === 'approved' ? now : null,
+        publishedAt: status === 'approved' ? now : null,
+        sections: [
+          {
+            title: 'Sec 1',
+            order: 0,
+            lessons: [
+              {
+                title: 'Secret Lesson',
+                type: 'text',
+                textContent: 'SECRET_FORUM_SHOULD_NOT_SEE',
+                order: 0,
+                isPreview: false,
+              },
+            ],
+          },
+        ],
+      });
+
+    const [approved1, approved2, draftCourse, pendingCourse, archivedCourse] = await Promise.all([
+      makeCourse({ title: 'Forum Live Approved One', status: 'approved' }),
+      makeCourse({ title: 'Forum Live Approved Two', status: 'approved' }),
+      makeCourse({ title: 'Forum Draft Excluded', status: 'draft' }),
+      makeCourse({ title: 'Forum Pending Excluded', status: 'pending' }),
+      makeCourse({ title: 'Forum Archived Excluded', status: 'archived' }),
+    ]);
+
+    const metaRes = await api('/api/discussions/meta');
+    assert.equal(metaRes.status, 200);
+    assert.equal(metaRes.data.coursesAreDemo, false);
+    const metaIds = metaRes.data.courses.map((c) => c._id);
+    assert.ok(metaIds.includes(String(approved1._id)));
+    assert.ok(metaIds.includes(String(approved2._id)));
+    assert.equal(metaIds.includes(String(draftCourse._id)), false);
+    assert.equal(metaIds.includes(String(pendingCourse._id)), false);
+    assert.equal(metaIds.includes(String(archivedCourse._id)), false);
+
+    // Meta contains only needed summary fields (no emails, sections, pricing, or snapshots)
+    const serializedMeta = JSON.stringify(metaRes.data.courses);
+    assert.equal(serializedMeta.includes('farhan.secret@skillbridge.local'), false);
+    assert.equal(serializedMeta.includes('SECRET_FORUM_SHOULD_NOT_SEE'), false);
+    assert.equal(metaRes.data.courses[0].sections, undefined);
+    assert.equal(metaRes.data.courses[0].price, undefined);
+
+    // Reject unapproved/demo course IDs when creating course threads
+    for (const badCourseId of [
+      String(draftCourse._id),
+      String(pendingCourse._id),
+      String(archivedCourse._id),
+      '660000000000000000000201',
+      'not-an-id',
+    ]) {
+      const badCreate = await api('/api/discussions/threads', {
+        method: 'POST',
+        token: learner1Token,
+        body: {
+          title: 'Invalid course thread',
+          body: 'Should reject non-approved course.',
+          category: 'course',
+          courseId: badCourseId,
+        },
+      });
+      assert.equal(badCreate.status, 400);
+    }
+
+    // Create thread on live approved1
+    const liveCreate = await api('/api/discussions/threads', {
+      method: 'POST',
+      token: learner1Token,
+      body: {
+        title: 'Question about Approved One module',
+        body: 'How should I practice unit testing here?',
+        category: 'course',
+        courseId: String(approved1._id),
+      },
+    });
+    assert.equal(liveCreate.status, 201);
+    assert.equal(liveCreate.data.thread.course._id, String(approved1._id));
+    assert.equal(liveCreate.data.thread.course.isAvailable, true);
+    const liveThreadId = liveCreate.data.thread._id;
+
+    // Historical legacy demo thread (authored by Arif Hasan / learner1Token) can still edit title/body cleanly!
+    const editLegacyRes = await api('/api/discussions/threads/660000000000000000001001', {
+      method: 'PATCH',
+      token: learner1Token,
+      body: { title: 'Updated historical demo thread title' },
+    });
+    assert.equal(editLegacyRes.status, 200);
+    assert.equal(editLegacyRes.data.thread._id, '660000000000000000001001');
+    assert.equal(editLegacyRes.data.thread.course.isDemo, true);
+    assert.equal(editLegacyRes.data.thread.course.isAvailable, false);
+
+    // Move approved1 to pending re-review -> historical thread stays readable & editable without changing courseId
+    await Course.findByIdAndUpdate(approved1._id, { $set: { status: 'pending' } });
+    const detailPending = await api(`/api/discussions/threads/${liveThreadId}`);
+    assert.equal(detailPending.status, 200);
+    assert.equal(detailPending.data.thread.course.isAvailable, false);
+    assert.equal(detailPending.data.thread.course.unavailableReason, 'pending');
+
+    const editWithoutCourseChange = await api(`/api/discussions/threads/${liveThreadId}`, {
+      method: 'PATCH',
+      token: learner1Token,
+      body: { title: 'Edited title while course in review' },
+    });
+    assert.equal(editWithoutCourseChange.status, 200);
+
+    // Changing course link to an unapproved course fails (400), changing to approved2 succeeds (200)
+    const badReassign = await api(`/api/discussions/threads/${liveThreadId}`, {
+      method: 'PATCH',
+      token: learner1Token,
+      body: { courseId: String(archivedCourse._id) },
+    });
+    assert.equal(badReassign.status, 400);
+
+    const goodReassign = await api(`/api/discussions/threads/${liveThreadId}`, {
+      method: 'PATCH',
+      token: learner1Token,
+      body: { courseId: String(approved2._id) },
+    });
+    assert.equal(goodReassign.status, 200);
+    assert.equal(goodReassign.data.thread.course._id, String(approved2._id));
+    assert.equal(goodReassign.data.thread.course.isAvailable, true);
+
+    // Delete approved2 -> thread still renders with preserved courseTitleSnapshot & unavailableReason: 'removed'
+    await Course.findByIdAndDelete(approved2._id);
+    const detailRemoved = await api(`/api/discussions/threads/${liveThreadId}`);
+    assert.equal(detailRemoved.status, 200);
+    assert.equal(detailRemoved.data.thread.course.title, 'Forum Live Approved Two');
+    assert.equal(detailRemoved.data.thread.course.isAvailable, false);
+    assert.equal(detailRemoved.data.thread.course.unavailableReason, 'removed');
+
+    // Clean up test courses
+    await Course.deleteMany({ _id: { $in: [approved1._id, draftCourse._id, pendingCourse._id, archivedCourse._id] } });
   });
 
   it('rejects unauthenticated writes with 401', async () => {

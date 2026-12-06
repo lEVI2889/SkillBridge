@@ -147,3 +147,132 @@ frontend/
 - **Shared Authentication:** Uses local-only dev persona sign-in (`/api/auth/dev-login`). Must be connected to the team's real User registration/login system before production deployment.
 - **User Model Reference:** `JobPost.recruiter` has `ref: 'User'`, but no `User` model is defined on this branch yet.
 - **Local MongoDB Binary:** If `mongod` is not installed locally, `USE_IN_MEMORY_DB=true` provides an isolated ephemeral database for local testing; connect `MONGODB_URI` to a persistent MongoDB / Atlas instance for shared team persistence.
+
+---
+
+## 9. Phase 2 Addition — Backend Course Management & Admin Approval (`integration/course-module`)
+
+### New Backend Dependencies (`backend/package.json`)
+- `express-validator` (`^7.2.1`) — Request body/param validation via `backend/middleware/validate.js`.
+- `cloudinary` (`^2.5.1`) — Signed thumbnail upload parameter generation via `backend/config/cloudinary.js`.
+- `helmet` (`^8.0.0`) — HTTP security headers in `backend/app.js` (configured with `crossOriginResourcePolicy: { policy: 'cross-origin' }`).
+
+### New Models & Shared Relationships (`backend/models/`)
+- `Course.js` (`courses`): `skills` references the shared `Skill` model (`backend/models/Skill.js`); `instructor` references `'User'` (`req.user.id`, with `instructorName`/`instructorEmail` snapshot helpers matching `JobPost.js`); embedded `sections[]` and `lessons[]` (`video`, `text`, `attachments`); lifecycle `status` (`draft`, `pending`, `approved`, `rejected`, `archived`); `publishedSnapshot` stores the latest admin-approved snapshot.
+- `CareerTrack.js` (`careertracks`): references `User` (`instructor`) and `Course` (`courses[]`), enforcing no duplicate course references and BDT/free price consistency.
+- `Enrollment.js` (`enrollments`): unique `{ learner, course }` index tracking `active`, `completed`, `refunded`, and `cancelled` learner enrollments (`progressPercent`, optional `careerTrack` & `payment` refs).
+
+### Approved-Course Editing Strategy
+- When an instructor edits an already `approved` course (`PUT /api/courses/:id`), the existing `publishedSnapshot` (last admin-approved content) is preserved while `status` transitions to `pending` for administrator re-review.
+- **Result:** Existing enrolled learners (`Enrollment` with status `active` or `completed`) continue receiving the approved `publishedSnapshot` via `GET /api/courses/:id/content` (`previewOnly: false`) during re-review, rejection, or archiving — preventing accidental lockouts while ensuring unapproved edits never leak prior to approval.
+
+### New API Endpoints
+| Method | Path | Auth / Role | Purpose |
+|--------|------|-------------|---------|
+| GET | `/api/courses` | Public | List approved courses with shared `Skill` details |
+| GET | `/api/courses/mine` | `requireAuth` + `instructor` | List signed-in instructor's courses |
+| GET | `/api/courses/:id` | Public | Approved course details with `isPreview: true` lessons only |
+| POST | `/api/courses` | `requireAuth` + `instructor` | Create draft or submit for approval |
+| PUT | `/api/courses/:id` | `requireAuth` + `instructor` (owner) | Edit draft/rejected/approved course |
+| DELETE | `/api/courses/:id` | `requireAuth` + `instructor` (owner) | Delete unused draft/rejected course or archive approved/enrolled/tracked course |
+| POST | `/api/courses/:id/submit` | `requireAuth` + `instructor` (owner) | Submit draft/rejected course for admin review |
+| GET | `/api/courses/:id/content` | `requireAuth` + `learner` | Enrolled learners get full content (`previewOnly: false`); unenrolled learners get preview lessons only (`previewOnly: true`) on approved courses |
+| GET | `/api/admin/courses/pending` | `requireAuth` + `admin` | Admin pending course queue (excludes drafts) |
+| POST | `/api/admin/courses/:id/review` | `requireAuth` + `admin` | `{ decision: 'approve' \| 'reject', reason? }` (atomic `pending`-only guard; returns `409` on duplicate/concurrent race) |
+| GET | `/api/uploads/cloudinary-signature` | `requireAuth` + `instructor` | Direct-upload signature (`folder`, `allowed_formats`, optional `CLOUDINARY_UPLOAD_PRESET`; reports `sizeEnforcedServerSide: false` honestly) |
+| POST | `/api/uploads/thumbnail` | `requireAuth` + `instructor` | Multipart `thumbnail` upload with Multer byte limit (`<= MAX_FILE_SIZE`), MIME + binary magic-byte verification (JPEG/PNG/WebP), and server-proxied Cloudinary stream |
+
+### URL, Upload & Hardening Conventions (Phase 2.1)
+- **Lesson & Thumbnail URL Validation:** `thumbnailUrl`, `sections[].lessons[].videoUrl`, and `sections[].lessons[].attachments[].url` accept only `http://` and `https://` protocols (rejecting `javascript:`, `data:`, etc., even in drafts).
+- **Strict Nested Payload Validation:** `validateSectionsStructure` ensures `sections`, `lessons`, and `attachments` reject `null` elements, non-array containers, nested arrays (`sections: [[...]]`), and non-string/negative fields with HTTP `400` rather than `500`. Express `entity.too.large` returns `413` and `entity.parse.failed` returns `400`.
+- **Upload Enforcement Limitation:** Direct browser-to-Cloudinary uploads via `GET /api/uploads/cloudinary-signature` enforce `folder` and `allowed_formats` in the HMAC signature, **not** actual uploaded byte size (query `fileSize` is only a client pre-check). For guaranteed byte-size and magic-byte enforcement without relying on a Cloudinary Upload Preset (`CLOUDINARY_UPLOAD_PRESET`), use **`POST /api/uploads/thumbnail`**.
+- **Dev Admin Persona:** `Samira Tasnim (Admin)` (`640000000000000000000006`, `role: 'admin'`) added to `backend/routes/authRoutes.js` (`/api/auth/dev-login`, disabled with `404` when `NODE_ENV === 'production'`).
+- **Environment Variables (`backend/.env.example`):** Optional `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `CLOUDINARY_UPLOAD_PRESET` (upload endpoints return `503` cleanly when core keys are unconfigured); existing `MAX_FILE_SIZE` (default `5242880`) enforces `POST /api/uploads/thumbnail` limits.
+- **Testing:** Run `npm --prefix backend test` (`node --test tests/*.test.js` executes `courseModels.test.js`, `courses.test.js`, `tracks.test.js`, `payments.test.js` on `MongoMemoryReplSet` alongside CV, Forum, JobPost, and Skill suites), `node --test frontend/tests/*.test.mjs` (`courseFrontend.test.mjs`, `coursePlayerIsolation.test.mjs`, `cvSessionIsolation.test.mjs`, `paymentFrontend.test.mjs`, `trackFrontend.test.mjs`), and `npm --prefix frontend run build`.
+
+---
+
+## 10. Phase 3 / Phase 3.1 Addition — Integrated Stitch Frontend Course Module (`integration/course-module`)
+
+### Integrated Frontend Files (`frontend/src/`)
+- `api/client.js`: Added Course/Admin/Approval API methods plus `uploadWithProgress` (`POST /api/uploads/thumbnail`, `thumbnail` FormData field, Bearer `skillbridge_dev_token`, `AbortController`).
+- `components/LocalDevAuthBar.jsx`: Shared Stitch `LocalDevAuthBar` & `RoleGateNotice` components.
+- `components/Navbar.jsx`, `components/RoleSwitcherModal.jsx`, `App.jsx`: Added `/courses`, `/courses/:id`, `/courses/:id/learn`, `/my-learning`, `/instructor/courses`, `/instructor/courses/new`, `/instructor/courses/:id/edit`, `/admin/courses/approvals`, replacing the `/courses` pending placeholder while keeping `/`, `/recruiter/jobs`, `/cv`, `/forum` intact.
+- `utils/courseValidation.js`, `utils/coursePlayerScope.js`: Form/URL/pricing validation helpers and synchronous session/course player scope isolation (`buildPlayerScopeKey`, `getScopedPlayerView`, `fetchScopedCourseContent`) with `AbortController` cleanup.
+- `components/courses/{CourseEditorForm.jsx,ThumbnailUpload.jsx}`: Stitch course editor reusing shared `SkillSelector` + server-enforced thumbnail upload.
+- `pages/courses/{CoursesCatalogPage.jsx,CourseDetailPage.jsx,CoursePlayerPage.jsx,MyLearningPage.jsx,InstructorCoursesPage.jsx,InstructorCourseEditorPage.jsx,AdminApprovalsPage.jsx}`: Public catalog & preview detail, session-isolated learner player (preview vs server-verified enrolled access), instructor studio/editor, and admin approval dashboard.
+- `backend/controllers/courseController.js`: `serializeCourse()` omits both top-level `instructorEmail` and nested `instructor.email` from public, learner (`content` + `publishedSnapshot`), and instructor responses, exposing `instructor.email` only to authenticated admins in `GET /api/admin/courses/pending`.
+- `frontend/tests/{courseFrontend.test.mjs,coursePlayerIsolation.test.mjs}`: Frontend unit checks covering `courseValidation.js`, `api.uploadCourseThumbnail`, `api.listPendingCourses`, synchronous scope clearing, and mid-flight abort/stale discard.
+
+---
+
+## 11. Phase 4 Addition — Integrated Career Tracks (`integration/course-module`)
+
+### Track Backend API (`/api/tracks`)
+Mounted via `backend/routes/trackRoutes.js` and `backend/controllers/trackController.js` in `backend/app.js`:
+
+| Method | Path | Auth / Role | Purpose |
+|--------|------|-------------|---------|
+| GET | `/api/tracks` | Public | List published (`approved`) tracks whose courses are all present and `approved` (ordered, email/lesson/snapshot stripped) |
+| GET | `/api/tracks/mine` | `requireAuth` + `instructor` | List signed-in instructor's tracks with ordered component course statuses |
+| POST | `/api/tracks` | `requireAuth` + `instructor` | Create draft career track with non-empty ordered unique owned `courses[]` |
+| PUT | `/api/tracks/:id` | `requireAuth` + `instructor` (owner) | Edit draft/rejected/published track; returns published tracks to `draft` (`approvedAt: null`) for republication |
+| DELETE | `/api/tracks/:id` | `requireAuth` + `instructor` (owner) | Archive `approved`/enrolled tracks (`archived`); hard-delete only unused `draft`/`rejected` tracks |
+| POST | `/api/tracks/:id/publish` | `requireAuth` + `instructor` (owner) | Publish `draft`/`rejected` track to `approved` atomically when all component courses exist, are owned, and are `approved` |
+
+### Integrated Frontend Track UI (`frontend/src/`)
+- `api/client.js`: Added `listPublishedTracks`, `getMyTracks`, `createTrack`, `updateTrack`, `deleteTrack`, `publishTrack`.
+- `utils/trackValidation.js`: Track validation, ordering helpers (`addTrackCourse`, `removeTrackCourse`, `moveTrackCourse`), publish-blocker diagnostics (`getTrackPublishBlockers`), and synchronous session isolation (`buildInstructorScopeKey`, `getScopedTrackListState`).
+- `pages/courses/CareerTracksPage.jsx` (`/tracks`): Public Career Tracks view linked from `/courses` and navbar, showing ordered component courses, pricing, instructor name (no email), and links to `/courses/:id`.
+- `pages/courses/InstructorTracksPage.jsx` (`/instructor/tracks`): Instructor track studio with ordered course builder, `POST /api/uploads/thumbnail` support (`thumbnail` field), inline publish-eligibility explanations, published-edit draft warning, inline archive/delete confirmations, and session-switch state reset.
+- `frontend/tests/trackFrontend.test.mjs` & `backend/tests/tracks.test.js`: Automated regression coverage for backend lifecycle/ownership/filtering/concurrency and frontend ordering/validation/isolation.
+
+---
+
+## 12. Phase 5 Addition — Checkout, Coupons, Subscriptions & Enrollments (`integration/course-module`)
+
+### Payment, Coupon & Subscription Backend (`/api/coupons`, `/api/payments`)
+Mounted via `backend/routes/couponRoutes.js` and `backend/routes/paymentRoutes.js` in `backend/app.js`, with `MongoMemoryReplSet` support in `backend/config/db.js` for multi-document transactions and `express.urlencoded` for SSLCommerz sandbox form callbacks:
+
+| Method | Path | Auth / Role | Purpose |
+|--------|------|-------------|---------|
+| GET | `/api/coupons/mine` | `requireAuth` + `instructor` | List signed-in instructor's coupons |
+| POST | `/api/coupons` | `requireAuth` + `instructor` | Create percentage or BDT fixed coupon scoped to owned courses/tracks |
+| PUT | `/api/coupons/:id` | `requireAuth` + `instructor` (owner) | Edit coupon when `reservedCount === 0` |
+| DELETE | `/api/coupons/:id` | `requireAuth` + `instructor` (owner) | Deactivate coupon (`isActive: false`) when no pending reservations exist |
+| GET | `/api/payments/pricing` | Public | Returns configured `PREMIUM_MONTHLY_PRICE_BDT` in `BDT` (`503` if live mode or unset) |
+| POST | `/api/payments/coupon/validate` | `requireAuth` + `learner` | Server-side discount preview for course/track (disallowed for premium) |
+| POST | `/api/payments/checkout` | `requireAuth` + `learner` | Free enrollment (course/track), 100%-coupon instant unlock, or SSLCommerz sandbox session init; snapshots ordered `bundleCourses` & reactivates cancelled/refunded enrollments |
+| POST/GET | `/api/payments/callback/{success,fail,cancel}` | Public gateway | Validates (`val_id`, `tran_id`, exact `amount`, `BDT`) or reconciles failure/cancel before changing payment state; redirects to `/payment/:status` |
+| POST | `/api/payments/callback/ipn` | Public gateway | Idempotent server-to-server gateway notification handler |
+| GET | `/api/payments/mine` | `requireAuth` | Minimal safe learner payment history (strips `gatewayResponse` / `gatewayValidationId`) + expiry cleanup |
+| GET | `/api/payments/enrollments` | `requireAuth` + `learner` | Signed-in learner enrollments (including preserved archived/pending courses) + active subscription status |
+| GET | `/api/payments/:id/receipt` | `requireAuth` (owner) | Streams PDFKit receipt (`application/pdf`) for `success` payments owned by `req.user.id` |
+
+### Integrated Frontend Payment & Learning Views (`frontend/src/`)
+- `utils/paymentSessionScope.js`: Synchronous session-isolation guards (`buildRoleScopeKey`, `getScopedSlice`), coupon validation (`validateCouponForm`), and item labels.
+- `pages/courses/CheckoutPage.jsx` (`/checkout`): Supports `?type=course|careerTrack|premium&id=...`, server coupon validation, phone validation only when due > 0, and SSLCommerz sandbox gateway redirect.
+- `pages/courses/PaymentResultPage.jsx` (`/payment/:status`): Status display screen emphasizing server-verified fulfillment.
+- `pages/courses/PaymentsPage.jsx` (`/payments`): Session-isolated transaction history and authenticated PDF receipt download (`api.downloadReceiptBlob`).
+- `pages/courses/InstructorCouponsPage.jsx` (`/instructor/coupons`): Instructor coupon builder scoped to owned courses/tracks with inline deactivation confirmation.
+- `pages/courses/MyLearningPage.jsx` (`/my-learning`): Wired to `GET /api/payments/enrollments`, displaying active/preserved enrollments, re-enrollment CTAs for cancelled/refunded records, and Premium status.
+- **Environment (`backend/.env.example`):** Added `SSL_COMMERZ_IS_LIVE=false`, `SSL_COMMERZ_STORE_ID`, `SSL_COMMERZ_STORE_PASSWORD`, `API_BASE_URL`, `CLIENT_URL`, `PREMIUM_MONTHLY_PRICE_BDT`, `PREMIUM_DURATION_DAYS`, and `PAYMENT_PENDING_TIMEOUT_MINUTES`. Live payment mode remains disabled (`503`).
+
+- **Testing:** Run `npm --prefix backend test` (`node --test tests/*.test.js` executes `courseModels.test.js`, `courses.test.js`, `tracks.test.js`, `payments.test.js`, `discussions.test.js`, `cv.test.js`, `jobPost.test.js`, `skill.test.js` on `MongoMemoryReplSet`), `node --test frontend/tests/*.test.mjs` (`courseFrontend.test.mjs`, `coursePlayerIsolation.test.mjs`, `cvSessionIsolation.test.mjs`, `forumCourseFrontend.test.mjs`, `paymentFrontend.test.mjs`, `trackFrontend.test.mjs`), and `npm --prefix frontend run build`.
+
+---
+
+## 13. Phase 6 Addition — Forum Live Course Catalog & Payment Expiry Hardening (`integration/course-module`)
+
+### Discussion Forum Live Course Wiring (`/api/discussions`)
+- `backend/modules/discussions/adapters/external.adapter.js`: `getCoursesList()` and `getApprovedCourseById()` query MongoDB `Course` (`status: 'approved'`) returning minimal `{ _id, title, level, status, isAvailable, isDemo }` summaries (`coursesAreDemo: false`). `getForumCoursesLookup()` & `resolveThreadCourseSummary()` keep legacy demo threads (`isDemo: true, isAvailable: false`) and historical archived/pending/removed course threads (`isAvailable: false, unavailableReason`) readable without breaking existing thread IDs.
+- `backend/modules/discussions/controllers/thread.controller.js`: `createThread` and explicit `courseId` changes on `updateThread` enforce approved-course eligibility (`400` otherwise); unrelated edits (`title`, `body`, `skillTags`) on historical/unavailable course threads preserve `courseId` without forcing replacement.
+- `frontend/src/utils/forumCourseHelpers.js`, `frontend/src/pages/ForumPage.jsx`, `ThreadFormModal.jsx`, `ThreadCard.jsx`: Distinguishes metadata load errors (`metaError` retry banner) from empty catalogs (`No published courses yet`), links available courses to `/courses/:id`, and displays unavailable/legacy-demo badges cleanly.
+
+### Payment Expiry Reconciliation & Ambiguous Gateway Init (`backend/controllers/paymentController.js`, `backend/models/Payment.js`)
+- `Payment` tracks `gatewayInitState` (`'local_only' | 'init_attempted' | 'initialized' | 'unknown'`, default `'unknown'`) and `gatewayInitAttemptedAt` alongside `gatewaySessionInitialized`.
+- `checkout()` creates new pending checkouts as `'local_only'`, releases coupons immediately only if a failure occurs before gateway contact (e.g., missing config or failure before marking `'init_attempted'`), persists `'init_attempted'` + `gatewayInitAttemptedAt` before invoking `initSession()`, and keeps both `status: 'pending'` and the coupon reservation on ambiguous errors (such as a gateway timeout or failure to persist `gatewayInitState: 'initialized'`).
+- `expirePendingPayments()` / `reconcileExpiredPendingPayments()` skip gateway queries **only** when stored fields prove the checkout stayed local (`gatewayInitState === 'local_only'`, `!gatewayInitAttemptedAt`, `gatewaySessionInitialized !== true`), AND enforce that exact guard atomically inside `Payment.findOneAndUpdate(...)` (`LOCAL_ONLY_PAYMENT_FILTER`) before calling `releaseCoupon()` in the same transaction; `'init_attempted'`, `'initialized'`, and older/unknown pending records reconcile conservatively via `reconcileWithGateway()` (fulfilling verified `VALID` transactions idempotently, releasing verified `FAILED`/`CANCELLED`/`EXPIRED` reservations cleanly, and keeping inconclusive/unreachable lookups pending for retry), while `checkout()` also enforces the local-only guard when transitioning to `'init_attempted'` so expired checkouts (`409`) cannot contact the gateway.
+
+### Scope Boundaries & Pending External Checks
+- External live SSLCommerz sandbox and Cloudinary browser uploads remain unverified without live/sandbox credentials in local `backend/.env`.

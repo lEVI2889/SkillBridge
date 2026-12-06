@@ -1,22 +1,35 @@
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
 
 const authRoutes = require('./routes/authRoutes');
 const skillRoutes = require('./routes/skillRoutes');
 const jobPostRoutes = require('./routes/jobPostRoutes');
 const cvRoutes = require('./routes/cvRoutes');
 const discussionRoutes = require('./modules/discussions/routes/discussion.routes');
+const courseRoutes = require('./routes/courseRoutes');
+const trackRoutes = require('./routes/trackRoutes');
+const couponRoutes = require('./routes/couponRoutes');
+const paymentRoutes = require('./routes/paymentRoutes');
+const adminRoutes = require('./routes/adminRoutes');
+const uploadRoutes = require('./routes/uploadRoutes');
 const { isDevAuthEnabled } = require('./middleware/auth');
 
 const app = express();
 
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  })
+);
 app.use(
   cors({
     origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
     credentials: true,
   })
 );
-app.use(express.json());
+app.use(express.json({ limit: '2mb' }));
+app.use(express.urlencoded({ extended: false, limit: '256kb' }));
 
 app.get('/api/health', (req, res) => {
   res.json({
@@ -31,12 +44,21 @@ app.use('/api/skills', skillRoutes);
 app.use('/api/jobs', jobPostRoutes);
 app.use('/api/cv', cvRoutes);
 app.use('/api/discussions', discussionRoutes);
+app.use('/api/courses', courseRoutes);
+app.use('/api/tracks', trackRoutes);
+app.use('/api/coupons', couponRoutes);
+app.use('/api/payments', paymentRoutes);
+app.use('/api/admin/courses', adminRoutes);
+app.use('/api/uploads', uploadRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ message: `Route not found: ${req.method} ${req.originalUrl}` });
 });
 
 app.use((err, req, res, next) => {
+  if (res.headersSent) {
+    return next(err);
+  }
   if (err && err.code === 'LIMIT_FILE_SIZE') {
     return res.status(400).json({
       success: false,
@@ -49,8 +71,35 @@ app.use((err, req, res, next) => {
       message: err.message,
     });
   }
+  if (err && err.type === 'entity.too.large') {
+    return res.status(413).json({ message: 'Request payload exceeds the maximum allowed size.' });
+  }
+  if (err && err.type === 'entity.parse.failed') {
+    return res.status(400).json({ message: 'Malformed JSON request body.' });
+  }
   if (err && err.name === 'ValidationError') {
-    return res.status(400).json({ message: err.message });
+    return res.status(400).json({
+      message: err.message || 'Validation failed.',
+      errors: Object.values(err.errors || {}).map((item) => item.message),
+    });
+  }
+  if (err && err.name === 'CastError') {
+    return res.status(400).json({ message: 'Invalid resource identifier.' });
+  }
+  if (err && err.code === 11000) {
+    return res.status(409).json({ message: 'A record with that value already exists.' });
+  }
+  if (err && Number.isInteger(err.status) && err.status >= 400 && err.status < 600) {
+    if (err.status >= 500) {
+      console.error(err);
+      return res.status(err.status).json({
+        message: err.expose ? err.message : 'Internal server error.',
+      });
+    }
+    return res.status(err.status).json({
+      message: err.message,
+      ...(err.errors ? { errors: err.errors } : {}),
+    });
   }
   console.error(err);
   return res.status(500).json({ message: 'Internal server error.' });

@@ -1,4 +1,8 @@
 import { ArrowUp, Award, CheckCircle2, MessageSquare } from 'lucide-react';
+import {
+  getForumCategoryLabel,
+  getForumCourseDisplay,
+} from '../../utils/forumCourseHelpers';
 
 export function formatRelativeTime(isoString) {
   if (!isoString) return '';
@@ -16,13 +20,12 @@ export function formatRelativeTime(isoString) {
 }
 
 export function getCategoryLabel(thread) {
-  if (thread.category === 'course') return 'Course (Demo)';
-  if (thread.category === 'skill') return 'Skill Q&A';
-  return 'General';
+  return getForumCategoryLabel(thread);
 }
 
 export function ThreadCard({ thread, isSelected, onSelect, onToggleVote, voting }) {
   const tags = thread.skillTagDetails || [];
+  const courseDisplay = getForumCourseDisplay(thread.course);
 
   return (
     <article
@@ -68,9 +71,15 @@ export function ThreadCard({ thread, isSelected, onSelect, onToggleVote, voting 
               {getCategoryLabel(thread)}
             </span>
 
-            {thread.course && (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant font-mono text-[11px]">
-                {thread.course.code} · Demo
+            {courseDisplay && (
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-full font-label text-[11px] ${
+                  courseDisplay.isLinkable
+                    ? 'bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface dark:text-dark-on-surface'
+                    : 'bg-warning/15 text-warning dark:text-amber-300'
+                }`}
+              >
+                {courseDisplay.label}
               </span>
             )}
 

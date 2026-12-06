@@ -3,8 +3,8 @@ const mongoose = require('mongoose');
 let memoryServer = null;
 
 /**
- * Connect to MongoDB using MONGODB_URI, or an isolated in-memory MongoDB
- * instance when USE_IN_MEMORY_DB=true (local dev/testing only).
+ * Connect to MongoDB using MONGODB_URI, or an isolated in-memory MongoDB replica set
+ * when USE_IN_MEMORY_DB=true (local dev/testing, enabling multi-document transactions).
  */
 async function connectDB(uriOverride) {
   if (mongoose.connection.readyState === 1) {
@@ -17,8 +17,8 @@ async function connectDB(uriOverride) {
     if (process.env.NODE_ENV === 'production') {
       throw new Error('MONGODB_URI is required in production.');
     }
-    const { MongoMemoryServer } = require('mongodb-memory-server');
-    memoryServer = await MongoMemoryServer.create();
+    const { MongoMemoryReplSet } = require('mongodb-memory-server');
+    memoryServer = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
     uri = memoryServer.getUri();
   }
 

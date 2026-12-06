@@ -88,6 +88,12 @@ export function HomepageNavbar({
             Community
           </a>
           <Link
+            to="/courses"
+            className="font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
+          >
+            Course Catalog
+          </Link>
+          <Link
             to="/recruiter/jobs"
             className="font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
           >
@@ -228,6 +234,13 @@ export function HomepageNavbar({
               Community
             </a>
             <Link
+              to="/courses"
+              onClick={() => setMobileMenuOpen(false)}
+              className="py-1 font-label text-label-lg text-coral-accent"
+            >
+              Course Catalog
+            </Link>
+            <Link
               to="/recruiter/jobs"
               onClick={() => setMobileMenuOpen(false)}
               className="py-1 font-label text-label-lg text-coral-accent"
@@ -240,6 +253,13 @@ export function HomepageNavbar({
               className="py-1 font-label text-label-lg text-coral-accent"
             >
               CV Manager
+            </Link>
+            <Link
+              to="/forum"
+              onClick={() => setMobileMenuOpen(false)}
+              className="py-1 font-label text-label-lg text-coral-accent"
+            >
+              Forum
             </Link>
             <button
               type="button"
@@ -282,12 +302,90 @@ export function HomepageNavbar({
   );
 }
 
-const WORKSPACE_TABS = [
+const BASE_WORKSPACE_TABS = [
   { to: '/recruiter/jobs', label: 'Job Posts', mobileLabel: 'Job Posts', status: 'live' },
   { to: '/cv', label: 'CV Management', mobileLabel: 'CVs', status: 'live' },
-  { to: '/courses', label: 'Course Builder', mobileLabel: 'Courses', status: 'pending' },
+  { to: '/courses', label: 'Courses', mobileLabel: 'Courses', status: 'live' },
+  { to: '/tracks', label: 'Tracks', mobileLabel: 'Tracks', status: 'live' },
   { to: '/forum', label: 'Forum', mobileLabel: 'Forum', status: 'live' },
 ];
+
+function getWorkspaceTabs(authUser) {
+  const tabs = [...BASE_WORKSPACE_TABS];
+  if (authUser?.role === 'instructor') {
+    tabs.push(
+      {
+        to: '/instructor/courses',
+        label: 'Course Studio',
+        mobileLabel: 'Studio',
+        status: 'live',
+      },
+      {
+        to: '/instructor/tracks',
+        label: 'Track Studio',
+        mobileLabel: 'My Tracks',
+        status: 'live',
+      },
+      {
+        to: '/instructor/coupons',
+        label: 'Coupons',
+        mobileLabel: 'Coupons',
+        status: 'live',
+      }
+    );
+  } else if (authUser?.role === 'admin') {
+    tabs.push({
+      to: '/admin/courses/approvals',
+      label: 'Approvals',
+      mobileLabel: 'Approvals',
+      status: 'live',
+    });
+  } else if (authUser?.role === 'learner') {
+    tabs.push(
+      {
+        to: '/my-learning',
+        label: 'My Learning',
+        mobileLabel: 'Learning',
+        status: 'live',
+      },
+      {
+        to: '/payments',
+        label: 'Payments',
+        mobileLabel: 'Payments',
+        status: 'live',
+      }
+    );
+  }
+  return tabs;
+}
+
+function isTabActive(pathname, tabTo) {
+  if (tabTo === '/forum') {
+    return pathname === '/forum' || pathname.startsWith('/forum/');
+  }
+  if (tabTo === '/courses') {
+    return pathname === '/courses' || pathname.startsWith('/courses/');
+  }
+  if (tabTo === '/tracks') {
+    return pathname === '/tracks' || pathname.startsWith('/tracks/');
+  }
+  if (tabTo === '/instructor/courses') {
+    return pathname === '/instructor/courses' || pathname.startsWith('/instructor/courses/');
+  }
+  if (tabTo === '/instructor/tracks') {
+    return pathname === '/instructor/tracks' || pathname.startsWith('/instructor/tracks/');
+  }
+  if (tabTo === '/instructor/coupons') {
+    return pathname === '/instructor/coupons' || pathname.startsWith('/instructor/coupons/');
+  }
+  if (tabTo === '/payments') {
+    return pathname === '/payments' || pathname.startsWith('/payment/');
+  }
+  if (tabTo === '/admin/courses/approvals') {
+    return pathname.startsWith('/admin/courses');
+  }
+  return pathname === tabTo;
+}
 
 export function WorkspaceNavbar({
   isDark,
@@ -299,6 +397,7 @@ export function WorkspaceNavbar({
 }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const workspaceTabs = getWorkspaceTabs(authUser);
 
   function handlePersonaChange(e) {
     const value = e.target.value;
@@ -316,7 +415,7 @@ export function WorkspaceNavbar({
         <button
           type="button"
           onClick={() => navigate('/')}
-          className="flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-teal rounded"
+          className="flex items-center gap-2.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-teal rounded"
         >
           <span className="inline-flex items-center justify-center w-8 h-8 rounded bg-electric-teal text-light-on-secondary">
             <GraduationCap className="w-[18px] h-[18px]" aria-hidden="true" />
@@ -326,11 +425,12 @@ export function WorkspaceNavbar({
           </span>
         </button>
 
-        <nav aria-label="Workspace navigation" className="flex items-center gap-1">
-          {WORKSPACE_TABS.map((tab) => {
-            const isActive =
-              location.pathname === tab.to ||
-              (tab.to === '/forum' && location.pathname.startsWith('/forum/'));
+        <nav
+          aria-label="Workspace navigation"
+          className="flex items-center gap-0.5 lg:gap-1 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {workspaceTabs.map((tab) => {
+            const isActive = isTabActive(location.pathname, tab.to);
             return (
               <Link
                 key={tab.to}
@@ -338,8 +438,8 @@ export function WorkspaceNavbar({
                 aria-current={isActive ? 'page' : undefined}
                 className={
                   isActive
-                    ? 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container font-label text-label-lg'
-                    : 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded font-label text-label-lg text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high'
+                    ? 'inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1.5 rounded bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container font-label text-label-md'
+                    : 'inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1.5 rounded font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high'
                 }
               >
                 <span>{tab.label}</span>
@@ -353,7 +453,7 @@ export function WorkspaceNavbar({
           })}
         </nav>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 shrink-0">
           {devPersonas.length > 0 && (
             <>
               <label
@@ -455,10 +555,8 @@ export function WorkspaceNavbar({
         </div>
 
         <nav aria-label="Workspace tabs" className="px-4 pb-2 flex items-center gap-2 overflow-x-auto">
-          {WORKSPACE_TABS.map((tab) => {
-            const isActive =
-              location.pathname === tab.to ||
-              (tab.to === '/forum' && location.pathname.startsWith('/forum/'));
+          {workspaceTabs.map((tab) => {
+            const isActive = isTabActive(location.pathname, tab.to);
             return (
               <Link
                 key={tab.to}
