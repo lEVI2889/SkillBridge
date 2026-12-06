@@ -425,7 +425,10 @@ export function WorkspaceNavbar({
           </span>
         </button>
 
-        <nav aria-label="Workspace navigation" className="flex items-center gap-0.5 lg:gap-1 min-w-0 overflow-x-auto">
+        <nav
+          aria-label="Workspace navigation"
+          className="flex items-center gap-0.5 lg:gap-1 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
           {workspaceTabs.map((tab) => {
             const isActive = isTabActive(location.pathname, tab.to);
             return (
@@ -435,8 +438,8 @@ export function WorkspaceNavbar({
                 aria-current={isActive ? 'page' : undefined}
                 className={
                   isActive
-                    ? 'inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 lg:px-3 py-1.5 rounded bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container font-label text-label-md lg:text-label-lg'
-                    : 'inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 lg:px-3 py-1.5 rounded font-label text-label-md lg:text-label-lg text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high'
+                    ? 'inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1.5 rounded bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container font-label text-label-md'
+                    : 'inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1.5 rounded font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high'
                 }
               >
                 <span>{tab.label}</span>

@@ -188,7 +188,7 @@ frontend/
 - **Upload Enforcement Limitation:** Direct browser-to-Cloudinary uploads via `GET /api/uploads/cloudinary-signature` enforce `folder` and `allowed_formats` in the HMAC signature, **not** actual uploaded byte size (query `fileSize` is only a client pre-check). For guaranteed byte-size and magic-byte enforcement without relying on a Cloudinary Upload Preset (`CLOUDINARY_UPLOAD_PRESET`), use **`POST /api/uploads/thumbnail`**.
 - **Dev Admin Persona:** `Samira Tasnim (Admin)` (`640000000000000000000006`, `role: 'admin'`) added to `backend/routes/authRoutes.js` (`/api/auth/dev-login`, disabled with `404` when `NODE_ENV === 'production'`).
 - **Environment Variables (`backend/.env.example`):** Optional `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `CLOUDINARY_UPLOAD_PRESET` (upload endpoints return `503` cleanly when core keys are unconfigured); existing `MAX_FILE_SIZE` (default `5242880`) enforces `POST /api/uploads/thumbnail` limits.
-- **Testing:** Run `npm --prefix backend test` (`node --test tests/*.test.js` executes `courseModels.test.js`, `courses.test.js`, `tracks.test.js` alongside CV, Forum, JobPost, and Skill suites), `node --test frontend/tests/*.test.mjs` (`courseFrontend.test.mjs`, `coursePlayerIsolation.test.mjs`, `cvSessionIsolation.test.mjs`, `trackFrontend.test.mjs`), and `npm --prefix frontend run build`.
+- **Testing:** Run `npm --prefix backend test` (`node --test tests/*.test.js` executes `courseModels.test.js`, `courses.test.js`, `tracks.test.js`, `payments.test.js` on `MongoMemoryReplSet` alongside CV, Forum, JobPost, and Skill suites), `node --test frontend/tests/*.test.mjs` (`courseFrontend.test.mjs`, `coursePlayerIsolation.test.mjs`, `cvSessionIsolation.test.mjs`, `paymentFrontend.test.mjs`, `trackFrontend.test.mjs`), and `npm --prefix frontend run build`.
 
 ---
 
@@ -227,6 +227,37 @@ Mounted via `backend/routes/trackRoutes.js` and `backend/controllers/trackContro
 - `pages/courses/InstructorTracksPage.jsx` (`/instructor/tracks`): Instructor track studio with ordered course builder, `POST /api/uploads/thumbnail` support (`thumbnail` field), inline publish-eligibility explanations, published-edit draft warning, inline archive/delete confirmations, and session-switch state reset.
 - `frontend/tests/trackFrontend.test.mjs` & `backend/tests/tracks.test.js`: Automated regression coverage for backend lifecycle/ownership/filtering/concurrency and frontend ordering/validation/isolation.
 
+---
+
+## 12. Phase 5 Addition — Checkout, Coupons, Subscriptions & Enrollments (`integration/course-module`)
+
+### Payment, Coupon & Subscription Backend (`/api/coupons`, `/api/payments`)
+Mounted via `backend/routes/couponRoutes.js` and `backend/routes/paymentRoutes.js` in `backend/app.js`, with `MongoMemoryReplSet` support in `backend/config/db.js` for multi-document transactions and `express.urlencoded` for SSLCommerz sandbox form callbacks:
+
+| Method | Path | Auth / Role | Purpose |
+|--------|------|-------------|---------|
+| GET | `/api/coupons/mine` | `requireAuth` + `instructor` | List signed-in instructor's coupons |
+| POST | `/api/coupons` | `requireAuth` + `instructor` | Create percentage or BDT fixed coupon scoped to owned courses/tracks |
+| PUT | `/api/coupons/:id` | `requireAuth` + `instructor` (owner) | Edit coupon when `reservedCount === 0` |
+| DELETE | `/api/coupons/:id` | `requireAuth` + `instructor` (owner) | Deactivate coupon (`isActive: false`) when no pending reservations exist |
+| GET | `/api/payments/pricing` | Public | Returns configured `PREMIUM_MONTHLY_PRICE_BDT` in `BDT` (`503` if live mode or unset) |
+| POST | `/api/payments/coupon/validate` | `requireAuth` + `learner` | Server-side discount preview for course/track (disallowed for premium) |
+| POST | `/api/payments/checkout` | `requireAuth` + `learner` | Free enrollment (course/track), 100%-coupon instant unlock, or SSLCommerz sandbox session init; snapshots ordered `bundleCourses` & reactivates cancelled/refunded enrollments |
+| POST/GET | `/api/payments/callback/{success,fail,cancel}` | Public gateway | Validates (`val_id`, `tran_id`, exact `amount`, `BDT`) or reconciles failure/cancel before changing payment state; redirects to `/payment/:status` |
+| POST | `/api/payments/callback/ipn` | Public gateway | Idempotent server-to-server gateway notification handler |
+| GET | `/api/payments/mine` | `requireAuth` | Minimal safe learner payment history (strips `gatewayResponse` / `gatewayValidationId`) + expiry cleanup |
+| GET | `/api/payments/enrollments` | `requireAuth` + `learner` | Signed-in learner enrollments (including preserved archived/pending courses) + active subscription status |
+| GET | `/api/payments/:id/receipt` | `requireAuth` (owner) | Streams PDFKit receipt (`application/pdf`) for `success` payments owned by `req.user.id` |
+
+### Integrated Frontend Payment & Learning Views (`frontend/src/`)
+- `utils/paymentSessionScope.js`: Synchronous session-isolation guards (`buildRoleScopeKey`, `getScopedSlice`), coupon validation (`validateCouponForm`), and item labels.
+- `pages/courses/CheckoutPage.jsx` (`/checkout`): Supports `?type=course|careerTrack|premium&id=...`, server coupon validation, phone validation only when due > 0, and SSLCommerz sandbox gateway redirect.
+- `pages/courses/PaymentResultPage.jsx` (`/payment/:status`): Status display screen emphasizing server-verified fulfillment.
+- `pages/courses/PaymentsPage.jsx` (`/payments`): Session-isolated transaction history and authenticated PDF receipt download (`api.downloadReceiptBlob`).
+- `pages/courses/InstructorCouponsPage.jsx` (`/instructor/coupons`): Instructor coupon builder scoped to owned courses/tracks with inline deactivation confirmation.
+- `pages/courses/MyLearningPage.jsx` (`/my-learning`): Wired to `GET /api/payments/enrollments`, displaying active/preserved enrollments, re-enrollment CTAs for cancelled/refunded records, and Premium status.
+- **Environment (`backend/.env.example`):** Added `SSL_COMMERZ_IS_LIVE=false`, `SSL_COMMERZ_STORE_ID`, `SSL_COMMERZ_STORE_PASSWORD`, `API_BASE_URL`, `CLIENT_URL`, `PREMIUM_MONTHLY_PRICE_BDT`, `PREMIUM_DURATION_DAYS`, and `PAYMENT_PENDING_TIMEOUT_MINUTES`. Live payment mode remains disabled (`503`).
+
 ### Scope Boundaries Remaining
-- Coupons/Checkout/SSLCommerz/`/api/payments/enrollments` (**Phase 5**), and wiring Forum `DEMO_COURSES` to real approved courses (**Phase 6**) remain deferred.
-- Live browser `POST /api/uploads/thumbnail` verification requires valid Cloudinary credentials in local `backend/.env` (no credentials are bundled in the repository).
+- Wiring Discussion Forum `DEMO_COURSES` to live approved courses remains deferred to **Phase 6**.
+- External SSLCommerz sandbox and Cloudinary verification require live sandbox/Cloudinary credentials in local `backend/.env`.

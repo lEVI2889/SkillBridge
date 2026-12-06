@@ -1,9 +1,10 @@
-# SkillBridge — Course Module Integration Checkpoint (Phase 4: Career Tracks Integration Complete)
+# SkillBridge — Course Module Integration Checkpoint (Phase 5: Checkout, Coupons, Subscriptions & Enrollments Complete)
 
 **Author:** Abu Musa Rohan (Member-2)  
 **Date:** 2026-12-06  
 **Worktree Path:** `/Users/levi/Desktop/Study/10th Semester/471/SkillBridge-Course-Integration`  
 **Integration Branch:** `integration/course-module`  
+**Phase 4 Checkpoint SHA:** `2819f7e23e8040afb403a4b3fd672633ffca3bae`  
 **Phase 3.1 Checkpoint SHA:** `95291681c624a52100dca58975a88f50f771a67f`  
 **Phase 3 Checkpoint SHA:** `8489e8e31fadcf0de87d766050d69f31c223c9b8`  
 **Phase 2.1 Checkpoint SHA:** `f3e817fabd80ef841f82ed31d8d81f12cb323330`  
@@ -101,8 +102,36 @@
 
 ---
 
-## 7. Remaining Work & Next Phases
+## 7. Work Completed in Phase 5 (Checkout, Coupons, Subscriptions & Replica-Set Fulfillment)
 
-- **Phase 5:** Integrate Coupons (`Coupon`, `CouponUsage`, `CouponUserLimit`), `Subscription`, SSLCommerz checkout/callbacks + replica-set transaction support, and real `GET /api/payments/enrollments` wiring in `/my-learning`.
+1. **`c2a493c` — Track Publication Race Closure (`fix(tracks): condition publish on validated track revision and course order`):**
+   - Conditioned `CareerTrack.findOneAndUpdate` in `backend/controllers/trackController.js` on the exact validated `status`, `updatedAt`, `__v`, and ordered `courses[]` array so concurrent edits between validation and commit return `409 Conflict` instead of publishing mutated drafts.
+   - Added deterministic race regression test `6` in `backend/tests/tracks.test.js`.
+2. **`21e2a71` — Backend Payments, Coupons, Subscriptions & Replica-Set Transactions (`feat(payments): integrate SSLCommerz checkout, scoped coupons, subscriptions, and replica-set transactions`):**
+   - Switched in-memory MongoDB (`backend/config/db.js`) to `MongoMemoryReplSet` (`count: 1`) so all transactions run on real replica-set sessions; enabled `express.urlencoded` in `backend/app.js` for SSLCommerz form callbacks and exposed operational `502`/`503` gateway errors cleanly.
+   - Added models `User`, `Coupon`, `CouponUsage`, `CouponUserLimit`, `Subscription`, and checkout-snapshot `Payment` (`bundleCourses`, `bundleCourseSnapshots`, `unitPrice`), plus `backend/services/sslcommerzGateway.js` locked to sandbox mode (`SSL_COMMERZ_IS_LIVE=true` rejected with `503`).
+   - Added `backend/controllers/couponController.js` & `couponRoutes.js`, and `backend/controllers/paymentController.js` & `paymentRoutes.js` covering server-side BDT pricing, free/paid courses, free/paid bundles (immutable `bundleCourses` snapshots), cumulative 30-day Premium subscriptions, explicit reactivation of `cancelled`/`refunded` enrollments, idempotent gateway verification + failure/cancellation reconciliation + expiry cleanup, minimal `GET /api/payments/mine` payloads, and ownership-protected PDFKit receipts (`GET /api/payments/:id/receipt`).
+   - Added `backend/tests/payments.test.js` covering replica-set transactions, gateway mocks, mismatch rejection, duplicate callbacks, bundle post-checkout edits, expiry release, coupon limits, receipts, and preserved access for archived/pending courses.
+3. **`ed5b178` — Stitch Checkout, Coupons, Payments & My Learning UI (`feat(payments-ui): add checkout, coupon management, payment receipts, and live enrollments`):**
+   - Built `/checkout` (`CheckoutPage.jsx`), `/payment/:status` (`PaymentResultPage.jsx`), `/payments` (`PaymentsPage.jsx`), `/instructor/coupons` (`InstructorCouponsPage.jsx`), wired live `/my-learning` (`MyLearningPage.jsx` -> `/api/payments/enrollments`), and added checkout entry points from `/courses`, `/courses/:id`, `/tracks`, and `/courses/:id/learn`.
+   - Applied synchronous session scope isolation (`paymentSessionScope.js`) and `AbortController` cleanup across account-specific payment, receipt, enrollment, and coupon views; added `frontend/tests/paymentFrontend.test.mjs`.
+
+---
+
+## 8. Verification Results (Phase 5)
+
+- **Backend tests (`npm --prefix backend test`):** **56/56 passed** across 7 suites (`courseModels.test.js` 5, `courses.test.js` 13, `cv.test.js` 5, `discussions.test.js` 6, `jobPost.test.js` 11, `payments.test.js` 6 with mocked gateway + `MongoMemoryReplSet`, `skill.test.js` 4, `tracks.test.js` 6).
+- **Frontend unit tests (`node --test frontend/tests/*.test.mjs`):** **14/14 passed** across 6 suites (`courseFrontend.test.mjs` 4, `coursePlayerIsolation.test.mjs` 2, `cvSessionIsolation.test.mjs` 2, `paymentFrontend.test.mjs` 2, `trackFrontend.test.mjs` 4).
+- **Frontend production build (`npm --prefix frontend run build`):** Exited `0` (`vite build`, 1,726 modules).
+- **Isolated Browser Verification (`http://localhost:5175` -> `http://localhost:5050` using scratch mock SSLCommerz redirect loop):**
+  - Verified `960x800` tablet header layout (theme toggle & Dev Auth completely onscreen, `960px` width, zero document overflow) and instructor coupon creation (`BUNDLE300`).
+  - Verified track checkout with `BUNDLE300` (`BDT 1,200.00`) -> mocked sandbox redirect -> `/payment/success` status page -> `/my-learning` showing all 3 enrollments (including `"Archived Legacy Node Systems"` badged `"Archived · Access Preserved"` and verified playable at `/courses/:id/learn`).
+  - Verified Premium checkout (`BDT 499.00`), active membership badge, `/payments` history & HTTP 200 PDF receipt download, synchronous session clearing on switch to `Nusrat Jahan`, `/payment/cancelled`, `390x844` mobile layout (`390px` width, zero overflow), smoke checks on `/`, `/courses`, `/recruiter/jobs`, `/cv`, `/forum`, and 0 console/page errors.
+  - **Environment Note:** Real SSLCommerz sandbox credentials and live Cloudinary keys were absent from the local environment (`NO_SANDBOX_ENV_VARS`, no `backend/.env`), so live external SSLCommerz sandbox and live Cloudinary upload were not executed against third-party servers.
+
+---
+
+## 9. Remaining Work & Next Phases
+
 - **Phase 6:** Replace Discussion Forum's `DEMO_COURSES` with live approved `Course` records from MongoDB.
-- **Manual Follow-up:** Configure local Cloudinary credentials in `backend/.env` before browser-testing live thumbnail uploads.
+- **Manual Environment Setup:** Populate local `backend/.env` with real SSLCommerz sandbox (`SSL_COMMERZ_STORE_ID`, `SSL_COMMERZ_STORE_PASSWORD`) and Cloudinary keys to smoke-test external sandboxes directly.
