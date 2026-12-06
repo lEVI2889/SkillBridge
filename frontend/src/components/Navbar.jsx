@@ -395,7 +395,7 @@ export function WorkspaceNavbar({
         <button
           type="button"
           onClick={() => navigate('/')}
-          className="flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-teal rounded"
+          className="flex items-center gap-2.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-teal rounded"
         >
           <span className="inline-flex items-center justify-center w-8 h-8 rounded bg-electric-teal text-light-on-secondary">
             <GraduationCap className="w-[18px] h-[18px]" aria-hidden="true" />
@@ -405,7 +405,7 @@ export function WorkspaceNavbar({
           </span>
         </button>
 
-        <nav aria-label="Workspace navigation" className="flex items-center gap-1">
+        <nav aria-label="Workspace navigation" className="flex items-center gap-0.5 lg:gap-1 min-w-0 overflow-x-auto">
           {workspaceTabs.map((tab) => {
             const isActive = isTabActive(location.pathname, tab.to);
             return (
@@ -415,8 +415,8 @@ export function WorkspaceNavbar({
                 aria-current={isActive ? 'page' : undefined}
                 className={
                   isActive
-                    ? 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container font-label text-label-lg'
-                    : 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded font-label text-label-lg text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high'
+                    ? 'inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 lg:px-3 py-1.5 rounded bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container font-label text-label-md lg:text-label-lg'
+                    : 'inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 lg:px-3 py-1.5 rounded font-label text-label-md lg:text-label-lg text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high'
                 }
               >
                 <span>{tab.label}</span>
@@ -430,7 +430,7 @@ export function WorkspaceNavbar({
           })}
         </nav>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 shrink-0">
           {devPersonas.length > 0 && (
             <>
               <label

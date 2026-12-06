@@ -1,9 +1,10 @@
-# SkillBridge — Course Module Integration Checkpoint (Phase 3.1: Access Privacy & Player Isolation Complete)
+# SkillBridge — Course Module Integration Checkpoint (Phase 4: Career Tracks Integration Complete)
 
 **Author:** Abu Musa Rohan (Member-2)  
 **Date:** 2026-12-06  
 **Worktree Path:** `/Users/levi/Desktop/Study/10th Semester/471/SkillBridge-Course-Integration`  
 **Integration Branch:** `integration/course-module`  
+**Phase 3.1 Checkpoint SHA:** `95291681c624a52100dca58975a88f50f771a67f`  
 **Phase 3 Checkpoint SHA:** `8489e8e31fadcf0de87d766050d69f31c223c9b8`  
 **Phase 2.1 Checkpoint SHA:** `f3e817fabd80ef841f82ed31d8d81f12cb323330`  
 **Origin Base SHA (`origin/main`):** `58e40b8ac78a9582fd9b7976fd587a676bba5b54`  
@@ -71,9 +72,37 @@
 
 ---
 
-## 5. Remaining Work & Next Phases
+## 5. Work Completed in Phase 4 (Career Tracks API & Stitch UI)
 
-- **Phase 4:** Integrate `CareerTrack` CRUD/publish backend (`trackController.js`, `trackRoutes.js`) and Stitch Career Tracks UI.
+1. **`b3d286e` — Career Tracks Backend API (`feat(tracks): integrate CareerTrack API with ownership, publish eligibility, and archival safety`):**
+   - Ported Career Tracks endpoints to `backend/controllers/trackController.js` and `backend/routes/trackRoutes.js`, mounted at `/api/tracks` in `backend/app.js`, reusing `CareerTrack`, `Course`, `Enrollment`, `requireAuth`, `requireRole`, `req.user.id`, `resolveInstructorSummary`, and `isBdtAmount`.
+   - Enforced instructor ownership on both tracks (`403` on foreign track) and bundled courses (`403` on foreign course references), non-empty unique ordered ObjectId validation (`400`), `http://`/`https://` thumbnail validation, and free (`0` BDT) vs positive two-decimal BDT pricing.
+   - Kept newly created tracks and edited published tracks in `draft` (`approvedAt: null`), enforced all component courses `approved` before `POST /api/tracks/:id/publish`, excluded tracks with missing/non-approved courses from public `GET /api/tracks` while omitting `instructor.email`, `instructorEmail`, `sections`, and `publishedSnapshot`, preserved ordered course arrays, archived published or `Enrollment`-referenced tracks (`DELETE /api/tracks/:id`), hard-deleted only unused drafts, and used atomic `findOneAndUpdate` / `findOneAndDelete` status guards against concurrent requests.
+   - Added `backend/tests/tracks.test.js` covering auth, ownership, invalid/foreign refs, publish eligibility, course ordering, public filtering, republication on edit, archival with enrollment history, and concurrent publish safety.
+2. **`cd72263` — Stitch Career Tracks Frontend (`feat(tracks-ui): add instructor Career Tracks studio and public tracks browser`):**
+   - Extended `frontend/src/api/client.js` with `listPublishedTracks`, `getMyTracks`, `createTrack`, `updateTrack`, `deleteTrack`, and `publishTrack`, and updated `ThumbnailUpload.jsx` with a configurable label.
+   - Added `frontend/src/utils/trackValidation.js` (`validateTrackForm`, `addTrackCourse`, `removeTrackCourse`, `moveTrackCourse`, `getTrackPublishBlockers`, `buildInstructorScopeKey`, `getScopedTrackListState`).
+   - Built `frontend/src/pages/courses/InstructorTracksPage.jsx` (`/instructor/tracks`) with ordered sequence controls (`Move Up` / `Move Down` / `Remove`), BDT/Free bundle pricing, inline publish-blocker reasons, published-edit draft warning, inline Delete/Archive confirmations, and synchronous session reset + `AbortController` cancellation on persona change/sign-out.
+   - Built `frontend/src/pages/courses/CareerTracksPage.jsx` (`/tracks`) linked from `/courses` (`CoursesCatalogPage.jsx`) and `WorkspaceNavbar` (`Navbar.jsx`), displaying bundle pricing, ordered courses, and links to `/courses/:id` without exposing emails or protected lessons.
+   - Added `frontend/tests/trackFrontend.test.mjs` covering validation, ordering, publish-blocker reporting, synchronous session reset, and request cancellation.
+   - Polished `WorkspaceNavbar` in `frontend/src/components/Navbar.jsx` (`min-w-0` / `overflow-x-auto` / `shrink-0`) so right-side controls stay onscreen across tablet (`768px–1024px`) and desktop viewports.
+
+---
+
+## 6. Verification Results (Phase 4)
+
+- **Backend tests (`npm --prefix backend test`):** **49/49 passed** across 6 suites (`courseModels.test.js` 5, `courses.test.js` 13, `cv.test.js` 5, `discussions.test.js` 6, `jobPost.test.js` 11, `skill.test.js` 4, `tracks.test.js` 5).
+- **Frontend unit tests (`node --test frontend/tests/*.test.mjs`):** **12/12 passed** across 5 suites (`courseFrontend.test.mjs` 4, `coursePlayerIsolation.test.mjs` 2, `cvSessionIsolation.test.mjs` 2, `trackFrontend.test.mjs` 4).
+- **Frontend production build (`npm --prefix frontend run build`):** Exited `0` (`vite build`, 1,721 modules).
+- **Isolated Browser Verification (`http://localhost:5175` -> `http://localhost:5050`):**
+  - **Lifecycle:** Verified signed-out instructor role gate, Farhan sign-in, draft creation with mixed Approved + Draft courses (displaying why `"Docker Deployment Draft"` blocked publish), removing draft course & reordering (`MongoDB Schema Design` -> `Node.js API Foundations`), publishing to `/tracks` (verified ordered roadmap, `BDT 2,200`, `View Course` link to `/courses/:id`, zero email in DOM & JSON), editing published track (draft return warning -> `Draft` -> hidden on `/tracks`), republishing (`BDT 1,950`), archiving via inline `Confirm Archive` (`Archived`), and session switch reset to `Arif Hasan (Learner)`.
+  - **Responsive & Smoke Checks:** Verified `390x844` mobile layout (`scrollWidth === 390`, zero overflow) on `/courses`, `/tracks`, `/instructor/tracks`, plus smoke-tested `/`, `/recruiter/jobs`, `/cv`, `/forum` with zero console/page errors.
+  - **Upload Environment Gap:** Live Cloudinary upload (`POST /api/uploads/thumbnail`) remains unverified in browser without `backend/.env` Cloudinary keys (`NO_BACKEND_ENV_FILE`); UI graceful error handling and server-side enforcement remain covered in `courses.test.js` #21 and `courseFrontend.test.mjs`.
+
+---
+
+## 7. Remaining Work & Next Phases
+
 - **Phase 5:** Integrate Coupons (`Coupon`, `CouponUsage`, `CouponUserLimit`), `Subscription`, SSLCommerz checkout/callbacks + replica-set transaction support, and real `GET /api/payments/enrollments` wiring in `/my-learning`.
 - **Phase 6:** Replace Discussion Forum's `DEMO_COURSES` with live approved `Course` records from MongoDB.
-- **Manual Follow-up:** Run an interactive browser thumbnail file upload check against `POST /api/uploads/thumbnail` once valid Cloudinary credentials are configured in local `backend/.env`.
+- **Manual Follow-up:** Configure local Cloudinary credentials in `backend/.env` before browser-testing live thumbnail uploads.

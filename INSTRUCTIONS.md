@@ -188,7 +188,7 @@ frontend/
 - **Upload Enforcement Limitation:** Direct browser-to-Cloudinary uploads via `GET /api/uploads/cloudinary-signature` enforce `folder` and `allowed_formats` in the HMAC signature, **not** actual uploaded byte size (query `fileSize` is only a client pre-check). For guaranteed byte-size and magic-byte enforcement without relying on a Cloudinary Upload Preset (`CLOUDINARY_UPLOAD_PRESET`), use **`POST /api/uploads/thumbnail`**.
 - **Dev Admin Persona:** `Samira Tasnim (Admin)` (`640000000000000000000006`, `role: 'admin'`) added to `backend/routes/authRoutes.js` (`/api/auth/dev-login`, disabled with `404` when `NODE_ENV === 'production'`).
 - **Environment Variables (`backend/.env.example`):** Optional `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `CLOUDINARY_UPLOAD_PRESET` (upload endpoints return `503` cleanly when core keys are unconfigured); existing `MAX_FILE_SIZE` (default `5242880`) enforces `POST /api/uploads/thumbnail` limits.
-- **Testing:** Run `npm --prefix backend test` (`node --test tests/*.test.js` executes `courseModels.test.js` and `courses.test.js` alongside CV, Forum, JobPost, and Skill suites), `node --test frontend/tests/*.test.mjs` (`courseFrontend.test.mjs`, `coursePlayerIsolation.test.mjs`, `cvSessionIsolation.test.mjs`), and `npm --prefix frontend run build`.
+- **Testing:** Run `npm --prefix backend test` (`node --test tests/*.test.js` executes `courseModels.test.js`, `courses.test.js`, `tracks.test.js` alongside CV, Forum, JobPost, and Skill suites), `node --test frontend/tests/*.test.mjs` (`courseFrontend.test.mjs`, `coursePlayerIsolation.test.mjs`, `cvSessionIsolation.test.mjs`, `trackFrontend.test.mjs`), and `npm --prefix frontend run build`.
 
 ---
 
@@ -204,6 +204,29 @@ frontend/
 - `backend/controllers/courseController.js`: `serializeCourse()` omits both top-level `instructorEmail` and nested `instructor.email` from public, learner (`content` + `publishedSnapshot`), and instructor responses, exposing `instructor.email` only to authenticated admins in `GET /api/admin/courses/pending`.
 - `frontend/tests/{courseFrontend.test.mjs,coursePlayerIsolation.test.mjs}`: Frontend unit checks covering `courseValidation.js`, `api.uploadCourseThumbnail`, `api.listPendingCourses`, synchronous scope clearing, and mid-flight abort/stale discard.
 
+---
+
+## 11. Phase 4 Addition — Integrated Career Tracks (`integration/course-module`)
+
+### Track Backend API (`/api/tracks`)
+Mounted via `backend/routes/trackRoutes.js` and `backend/controllers/trackController.js` in `backend/app.js`:
+
+| Method | Path | Auth / Role | Purpose |
+|--------|------|-------------|---------|
+| GET | `/api/tracks` | Public | List published (`approved`) tracks whose courses are all present and `approved` (ordered, email/lesson/snapshot stripped) |
+| GET | `/api/tracks/mine` | `requireAuth` + `instructor` | List signed-in instructor's tracks with ordered component course statuses |
+| POST | `/api/tracks` | `requireAuth` + `instructor` | Create draft career track with non-empty ordered unique owned `courses[]` |
+| PUT | `/api/tracks/:id` | `requireAuth` + `instructor` (owner) | Edit draft/rejected/published track; returns published tracks to `draft` (`approvedAt: null`) for republication |
+| DELETE | `/api/tracks/:id` | `requireAuth` + `instructor` (owner) | Archive `approved`/enrolled tracks (`archived`); hard-delete only unused `draft`/`rejected` tracks |
+| POST | `/api/tracks/:id/publish` | `requireAuth` + `instructor` (owner) | Publish `draft`/`rejected` track to `approved` atomically when all component courses exist, are owned, and are `approved` |
+
+### Integrated Frontend Track UI (`frontend/src/`)
+- `api/client.js`: Added `listPublishedTracks`, `getMyTracks`, `createTrack`, `updateTrack`, `deleteTrack`, `publishTrack`.
+- `utils/trackValidation.js`: Track validation, ordering helpers (`addTrackCourse`, `removeTrackCourse`, `moveTrackCourse`), publish-blocker diagnostics (`getTrackPublishBlockers`), and synchronous session isolation (`buildInstructorScopeKey`, `getScopedTrackListState`).
+- `pages/courses/CareerTracksPage.jsx` (`/tracks`): Public Career Tracks view linked from `/courses` and navbar, showing ordered component courses, pricing, instructor name (no email), and links to `/courses/:id`.
+- `pages/courses/InstructorTracksPage.jsx` (`/instructor/tracks`): Instructor track studio with ordered course builder, `POST /api/uploads/thumbnail` support (`thumbnail` field), inline publish-eligibility explanations, published-edit draft warning, inline archive/delete confirmations, and session-switch state reset.
+- `frontend/tests/trackFrontend.test.mjs` & `backend/tests/tracks.test.js`: Automated regression coverage for backend lifecycle/ownership/filtering/concurrency and frontend ordering/validation/isolation.
+
 ### Scope Boundaries Remaining
-- `CareerTrack` CRUD/UI (**Phase 4**), Coupons/Checkout/SSLCommerz/`/api/payments/enrollments` (**Phase 5**), and wiring Forum `DEMO_COURSES` to real approved courses (**Phase 6**) remain deferred.
+- Coupons/Checkout/SSLCommerz/`/api/payments/enrollments` (**Phase 5**), and wiring Forum `DEMO_COURSES` to real approved courses (**Phase 6**) remain deferred.
 - Live browser `POST /api/uploads/thumbnail` verification requires valid Cloudinary credentials in local `backend/.env` (no credentials are bundled in the repository).
