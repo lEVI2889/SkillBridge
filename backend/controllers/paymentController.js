@@ -423,6 +423,13 @@ async function updateFailure(payment, gatewayResponse, status = 'failed') {
   }
 }
 
+function isKnownLocalOnlyPayment(payment) {
+  if (!payment) return false;
+  if (payment.gatewaySessionInitialized === true) return false;
+  if (payment.gatewayInitAttemptedAt) return false;
+  return payment.gatewayInitState === 'local_only';
+}
+
 async function reconcileExpiredPendingPayments(filter = {}) {
   const expired = await Payment.find({
     status: 'pending',
@@ -430,19 +437,20 @@ async function reconcileExpiredPendingPayments(filter = {}) {
     ...filter,
   })
     .select(
-      '_id user itemType itemId itemName bundleCourses coupon amount discountAmount transactionId status gatewaySessionInitialized checkoutExpiresAt'
+      '_id user itemType itemId itemName bundleCourses coupon amount discountAmount transactionId status gatewaySessionInitialized gatewayInitState gatewayInitAttemptedAt checkoutExpiresAt'
     )
     .sort({ checkoutExpiresAt: 1 })
-    .limit(100);
+    .limit(100)
+    .lean();
 
   const summary = { checked: expired.length, fulfilled: 0, released: 0, unresolved: 0 };
 
   for (const payment of expired) {
-    // Explicit handling for locally recorded checkouts that never obtained a gateway session
-    if (!payment.gatewaySessionInitialized) {
+    // Release without querying the gateway only when stored fields prove it never attempted gateway init
+    if (isKnownLocalOnlyPayment(payment)) {
       const updated = await updateFailure(
         payment,
-        { message: 'Checkout expired before a gateway payment session was obtained.' },
+        { message: 'Checkout expired before contacting the payment gateway.' },
         'failed'
       );
       if (updated) summary.released += 1;
@@ -720,6 +728,8 @@ async function checkout(req, res) {
               coupon: couponResult.coupon?._id || null,
               discountAmount,
               status: 'pending',
+              gatewayInitState: 'local_only',
+              gatewaySessionInitialized: false,
               transactionId: tx,
               checkoutExpiresAt,
             },
@@ -748,6 +758,8 @@ async function checkout(req, res) {
             amount,
             coupon: couponResult.coupon?._id || null,
             discountAmount,
+            gatewayInitState: 'local_only',
+            gatewaySessionInitialized: false,
             transactionId: tx,
             checkoutExpiresAt,
           },
@@ -770,9 +782,20 @@ async function checkout(req, res) {
     });
   }
 
-  const gatewayConfig = getGatewayConfig();
+  let gatewayConfig;
+  try {
+    gatewayConfig = getGatewayConfig();
+  } catch (error) {
+    await updateFailure(
+      payment,
+      { stage: 'pre_gateway', message: 'Gateway configuration check failed before contacting gateway.' },
+      'failed'
+    ).catch(() => {});
+    throw error;
+  }
+
   if (!gatewayConfig) {
-    await updateFailure(payment, { message: 'Gateway is not configured.' }, 'failed');
+    await updateFailure(payment, { stage: 'pre_gateway', message: 'Gateway is not configured.' }, 'failed');
     throw httpError(503, 'SSLCommerz sandbox gateway is not fully configured.');
   }
 
@@ -800,14 +823,61 @@ async function checkout(req, res) {
     num_of_item: Math.max(1, verifiedProduct.bundleCourses?.length || 1),
   };
 
+  const gatewayAdapter = getGatewayAdapter();
+  if (!gatewayAdapter || typeof gatewayAdapter.initSession !== 'function') {
+    await updateFailure(
+      payment,
+      { stage: 'pre_gateway', message: 'Gateway adapter unavailable before contacting gateway.' },
+      'failed'
+    );
+    throw httpError(503, 'SSLCommerz sandbox gateway adapter is unavailable.');
+  }
+
+  // Durably record that gateway initialization is being attempted BEFORE contacting the gateway.
   try {
-    const data = await getGatewayAdapter().initSession(payload);
+    const attemptResult = await Payment.updateOne(
+      { _id: payment._id, status: 'pending', gatewayInitState: 'local_only' },
+      {
+        $set: {
+          gatewayInitState: 'init_attempted',
+          gatewayInitAttemptedAt: new Date(),
+        },
+      }
+    );
+    if (!attemptResult?.matchedCount) {
+      const current = await Payment.findById(payment._id).select('status gatewayInitState').lean();
+      if (current?.status === 'pending' && current?.gatewayInitState === 'local_only') {
+        await updateFailure(
+          payment,
+          { stage: 'pre_gateway', message: 'Could not mark gateway initialization attempt.' },
+          'failed'
+        );
+      }
+      throw httpError(503, 'Could not start SSLCommerz sandbox initialization.');
+    }
+  } catch (error) {
+    if (error.status) throw error;
+    await updateFailure(
+      payment,
+      { stage: 'pre_gateway', message: 'Failed to record gateway initialization attempt before contacting gateway.' },
+      'failed'
+    ).catch(() => {});
+    throw httpError(503, 'Could not record payment initialization attempt before contacting gateway.');
+  }
+
+  try {
+    const data = await gatewayAdapter.initSession(payload);
     if (data?.status !== 'SUCCESS' || !data?.GatewayPageURL) {
       throw new Error(data?.failedreason || 'Gateway did not return a checkout URL.');
     }
     await Payment.updateOne(
       { _id: payment._id, status: 'pending' },
-      { $set: { gatewaySessionInitialized: true } }
+      {
+        $set: {
+          gatewayInitState: 'initialized',
+          gatewaySessionInitialized: true,
+        },
+      }
     );
     return res.status(201).json({
       paymentId: payment._id,
@@ -818,8 +888,12 @@ async function checkout(req, res) {
     });
   } catch (error) {
     if (error.status === 503) throw error;
-    await updateFailure(payment, { message: 'Gateway initialization failed.' }, 'failed');
-    throw httpError(502, 'Could not initialize payment with SSLCommerz sandbox.');
+    // Outcome is ambiguous after init_attempted (e.g. timeout or failure to record gateway response):
+    // keep payment pending and keep the coupon reservation intact until gateway reconciliation resolves it.
+    throw httpError(
+      502,
+      'Could not confirm payment initialization with SSLCommerz sandbox; checkout remains pending reconciliation.'
+    );
   }
 }
 

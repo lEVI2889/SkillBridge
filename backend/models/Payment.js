@@ -56,6 +56,13 @@ const paymentSchema = new mongoose.Schema(
       index: true,
     },
     transactionId: { type: String, required: true, unique: true },
+    gatewayInitState: {
+      type: String,
+      enum: ['local_only', 'init_attempted', 'initialized', 'unknown'],
+      default: 'unknown',
+      index: true,
+    },
+    gatewayInitAttemptedAt: { type: Date, default: null },
     gatewaySessionInitialized: { type: Boolean, default: false },
     gatewayValidationId: { type: String, default: '' },
     gatewayResponse: { type: mongoose.Schema.Types.Mixed, default: null },

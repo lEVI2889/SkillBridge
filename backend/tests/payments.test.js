@@ -977,8 +977,8 @@ describe('Phase 5 Checkout, Coupons, Subscriptions & Replica-Set Transactions', 
     assert.equal((await Coupon.findById(couponId).lean()).reservedCount, 0);
     assert.equal((await Coupon.findById(couponId).lean()).usageCount, 1);
 
-    // 7C: Locally recorded checkout that never obtained a gateway session (gatewaySessionInitialized: false)
-    // releases reservation explicitly without querying gateway!
+    // 7C: Locally recorded checkout explicitly marked local_only (never attempted gateway init)
+    // releases reservation immediately without querying gateway!
     let queryCalledForUninitialized = false;
     setGatewayAdapter({
       async initSession() {
@@ -1006,6 +1006,7 @@ describe('Phase 5 Checkout, Coupons, Subscriptions & Replica-Set Transactions', 
               discountAmount: 300,
               coupon: couponId,
               status: 'pending',
+              gatewayInitState: 'local_only',
               gatewaySessionInitialized: false,
               transactionId: `SB_LOCAL_${Date.now()}`,
               checkoutExpiresAt: new Date(Date.now() - 10000),
@@ -1044,5 +1045,320 @@ describe('Phase 5 Checkout, Coupons, Subscriptions & Replica-Set Transactions', 
 
     // Unused variable silence
     assert.ok(txValid && txRetry);
+  });
+
+  it('8. preserves coupons on ambiguous gateway init outcomes (timeout / record failure), reconciles conservatively (including older records), and releases known local-only failures immediately', async () => {
+    const LEARNER_TIMEOUT_ID = '640000000000000000000093';
+    const LEARNER_RECFAIL_ID = '640000000000000000000092';
+    const LEARNER_LEGACY_ID = '640000000000000000000091';
+
+    const mkToken = (id, name, email) =>
+      jwt.sign({ id, name, email, role: 'learner' }, getJwtSecret(), { expiresIn: '2h' });
+
+    const timeoutLearnerToken = mkToken(
+      LEARNER_TIMEOUT_ID,
+      'Init Timeout Learner',
+      'init.timeout@skillbridge.local'
+    );
+    const recFailLearnerToken = mkToken(
+      LEARNER_RECFAIL_ID,
+      'Record Fail Learner',
+      'record.fail@skillbridge.local'
+    );
+
+    const guardCouponRes = await api('/api/coupons', {
+      method: 'POST',
+      token: instructor1Token,
+      body: {
+        code: 'INITGUARD25',
+        discountType: 'percent',
+        discountValue: 25,
+        expiresAt: new Date(Date.now() + 86400000).toISOString(),
+        usageLimit: 4,
+        perUserLimit: 2,
+        applicableCourses: [paidCourseId, trackCourse3Id],
+        applicableTracks: [],
+        isActive: true,
+      },
+    });
+    assert.equal(guardCouponRes.status, 201);
+    const couponId = guardCouponRes.data.coupon._id;
+
+    // 8A: Known pre-gateway failure (missing gateway credentials) releases coupon immediately without calling initSession
+    let preGatewayInitCalled = false;
+    setGatewayAdapter({
+      async initSession() {
+        preGatewayInitCalled = true;
+        return { status: 'SUCCESS', GatewayPageURL: 'https://sandbox.sslcommerz.com/gw/unused' };
+      },
+    });
+
+    const savedStorePass = process.env.SSL_COMMERZ_STORE_PASSWORD;
+    delete process.env.SSL_COMMERZ_STORE_PASSWORD;
+    let localFailRes;
+    try {
+      localFailRes = await api('/api/payments/checkout', {
+        method: 'POST',
+        token: timeoutLearnerToken,
+        body: {
+          itemType: 'course',
+          itemId: paidCourseId,
+          couponCode: 'INITGUARD25',
+          phone: '+8801711000040',
+        },
+      });
+    } finally {
+      process.env.SSL_COMMERZ_STORE_PASSWORD = savedStorePass;
+    }
+
+    assert.equal(localFailRes.status, 503);
+    assert.equal(preGatewayInitCalled, false);
+    const localFailPay = await Payment.findOne({ user: LEARNER_TIMEOUT_ID }).sort({ createdAt: -1 }).lean();
+    assert.equal(localFailPay.status, 'failed');
+    assert.equal(localFailPay.gatewayInitState, 'local_only');
+    assert.equal(localFailPay.gatewaySessionInitialized, false);
+    assert.equal(localFailPay.gatewayInitAttemptedAt, null);
+    assert.equal(await Enrollment.exists({ learner: LEARNER_TIMEOUT_ID, course: paidCourseId }), null);
+
+    const cAfterLocalFail = await Coupon.findById(couponId).lean();
+    assert.equal(cAfterLocalFail.reservedCount, 0);
+    assert.equal(cAfterLocalFail.usageCount, 0);
+    const uLimitAfterLocalFail = await CouponUserLimit.findOne({
+      coupon: couponId,
+      user: LEARNER_TIMEOUT_ID,
+    }).lean();
+    assert.equal(uLimitAfterLocalFail.reservedCount, 0);
+    assert.equal(uLimitAfterLocalFail.usageCount, 0);
+    assert.equal(
+      (await CouponUsage.findOne({ payment: localFailPay._id }).lean()).status,
+      'released'
+    );
+
+    // 8B: Initialization timeout after persisting init_attempted keeps reservation,
+    // inconclusive lookup stays pending, and later verified VALID fulfills idempotently
+    let timedOutTx = '';
+    let stateObservedBeforeInitCall = null;
+    let attemptedAtObservedBeforeInitCall = null;
+    setGatewayAdapter({
+      async initSession(payload) {
+        timedOutTx = payload.tran_id;
+        const row = await Payment.findOne({ transactionId: payload.tran_id }).lean();
+        stateObservedBeforeInitCall = row?.gatewayInitState;
+        attemptedAtObservedBeforeInitCall = row?.gatewayInitAttemptedAt;
+        const err = new Error('timeout of 15000ms exceeded');
+        err.code = 'ECONNABORTED';
+        throw err;
+      },
+      async queryTransaction({ transactionId }) {
+        return { APIConnect: 'DONE', status: 'PENDING', tran_id: transactionId };
+      },
+    });
+
+    const timeoutRes = await api('/api/payments/checkout', {
+      method: 'POST',
+      token: timeoutLearnerToken,
+      body: {
+        itemType: 'course',
+        itemId: paidCourseId,
+        couponCode: 'INITGUARD25',
+        phone: '+8801711000041',
+      },
+    });
+    assert.equal(timeoutRes.status, 502);
+    assert.equal(stateObservedBeforeInitCall, 'init_attempted');
+    assert.ok(attemptedAtObservedBeforeInitCall instanceof Date);
+
+    const timeoutPay = await Payment.findOne({ transactionId: timedOutTx }).lean();
+    assert.equal(timeoutPay.status, 'pending');
+    assert.equal(timeoutPay.gatewayInitState, 'init_attempted');
+    assert.equal(timeoutPay.gatewaySessionInitialized, false);
+    assert.equal(await Enrollment.exists({ learner: LEARNER_TIMEOUT_ID, course: paidCourseId }), null);
+
+    // Coupon remains reserved immediately after ambiguous init timeout
+    assert.equal((await Coupon.findById(couponId).lean()).reservedCount, 1);
+    assert.equal((await Coupon.findById(couponId).lean()).usageCount, 0);
+    assert.equal(
+      (await CouponUserLimit.findOne({ coupon: couponId, user: LEARNER_TIMEOUT_ID }).lean()).reservedCount,
+      1
+    );
+    assert.equal((await CouponUsage.findOne({ payment: timeoutPay._id }).lean()).status, 'reserved');
+
+    // Expire checkout and trigger inconclusive lookup -> stays pending & preserves reservation
+    await Payment.findByIdAndUpdate(timeoutPay._id, {
+      $set: { checkoutExpiresAt: new Date(Date.now() - 10000) },
+    });
+    const inconclusiveRun = await reconcileExpiredPendingPayments({ _id: timeoutPay._id });
+    assert.deepEqual(inconclusiveRun, { checked: 1, fulfilled: 0, released: 0, unresolved: 1 });
+    assert.equal((await Payment.findById(timeoutPay._id).lean()).status, 'pending');
+    assert.equal((await Coupon.findById(couponId).lean()).reservedCount, 1);
+    assert.equal((await Coupon.findById(couponId).lean()).usageCount, 0);
+
+    // Later verified VALID response fulfills payment, creates enrollment, and redeems coupon cleanly
+    setGatewayAdapter({
+      async queryTransaction({ transactionId }) {
+        return {
+          APIConnect: 'DONE',
+          element: [
+            {
+              status: 'VALID',
+              tran_id: transactionId,
+              val_id: 'REC_AFTER_TIMEOUT_1',
+              amount: '900.00',
+              currency_type: 'BDT',
+            },
+          ],
+        };
+      },
+    });
+
+    const verifiedRun = await reconcileExpiredPendingPayments({ _id: timeoutPay._id });
+    assert.deepEqual(verifiedRun, { checked: 1, fulfilled: 1, released: 0, unresolved: 0 });
+    assert.equal((await Payment.findById(timeoutPay._id).lean()).status, 'success');
+    assert.ok(
+      await Enrollment.exists({
+        learner: LEARNER_TIMEOUT_ID,
+        course: paidCourseId,
+        status: 'active',
+      })
+    );
+    const cAfterRecovered = await Coupon.findById(couponId).lean();
+    assert.equal(cAfterRecovered.usageCount, 1);
+    assert.equal(cAfterRecovered.reservedCount, 0);
+    const uLimitAfterRecovered = await CouponUserLimit.findOne({
+      coupon: couponId,
+      user: LEARNER_TIMEOUT_ID,
+    }).lean();
+    assert.equal(uLimitAfterRecovered.usageCount, 1);
+    assert.equal(uLimitAfterRecovered.reservedCount, 0);
+    assert.equal((await CouponUsage.findOne({ payment: timeoutPay._id }).lean()).status, 'redeemed');
+
+    // Repeat reconciliation stays idempotent
+    const replayRun = await reconcileExpiredPendingPayments({ _id: timeoutPay._id });
+    assert.deepEqual(replayRun, { checked: 0, fulfilled: 0, released: 0, unresolved: 0 });
+    assert.equal((await Coupon.findById(couponId).lean()).usageCount, 1);
+
+    // 8C: Gateway init succeeds remotely, but recording gateway response fails locally -> keeps reservation until reconciled
+    let recFailTx = '';
+    setGatewayAdapter({
+      async initSession(payload) {
+        recFailTx = payload.tran_id;
+        return { status: 'SUCCESS', GatewayPageURL: 'https://sandbox.sslcommerz.com/gw/rec-fail' };
+      },
+      async queryTransaction({ transactionId }) {
+        return { APIConnect: 'DONE', status: 'FAILED', tran_id: transactionId };
+      },
+    });
+
+    const origPaymentUpdateOne = Payment.updateOne.bind(Payment);
+    Payment.updateOne = async function patchedUpdateOne(filter, update, options) {
+      if (update?.$set?.gatewayInitState === 'initialized') {
+        throw new Error('Simulated DB error recording initialized response');
+      }
+      return origPaymentUpdateOne(filter, update, options);
+    };
+
+    let recFailRes;
+    try {
+      recFailRes = await api('/api/payments/checkout', {
+        method: 'POST',
+        token: recFailLearnerToken,
+        body: {
+          itemType: 'course',
+          itemId: trackCourse3Id,
+          couponCode: 'INITGUARD25',
+          phone: '+8801711000042',
+        },
+      });
+    } finally {
+      Payment.updateOne = origPaymentUpdateOne;
+    }
+
+    assert.equal(recFailRes.status, 502);
+    const recFailPay = await Payment.findOne({ transactionId: recFailTx }).lean();
+    assert.equal(recFailPay.status, 'pending');
+    assert.equal(recFailPay.gatewayInitState, 'init_attempted');
+    assert.equal(recFailPay.gatewaySessionInitialized, false);
+    assert.equal((await Coupon.findById(couponId).lean()).reservedCount, 1);
+    assert.equal((await Coupon.findById(couponId).lean()).usageCount, 1);
+
+    await Payment.findByIdAndUpdate(recFailPay._id, {
+      $set: { checkoutExpiresAt: new Date(Date.now() - 10000) },
+    });
+    const recFailReconcile = await reconcileExpiredPendingPayments({ _id: recFailPay._id });
+    assert.deepEqual(recFailReconcile, { checked: 1, fulfilled: 0, released: 1, unresolved: 0 });
+    assert.equal((await Payment.findById(recFailPay._id).lean()).status, 'failed');
+    assert.equal(await Enrollment.exists({ learner: LEARNER_RECFAIL_ID, course: trackCourse3Id }), null);
+    assert.equal((await Coupon.findById(couponId).lean()).reservedCount, 0);
+    assert.equal((await Coupon.findById(couponId).lean()).usageCount, 1);
+    assert.equal((await CouponUsage.findOne({ payment: recFailPay._id }).lean()).status, 'released');
+
+    // 8D: Older pending record without gatewayInitState / gatewayInitAttemptedAt (legacy schema)
+    // must be reconciled conservatively via gateway before releasing its coupon
+    const legacyTx = `SB_LEGACY_${Date.now()}`;
+    const legacyPayId = new mongoose.Types.ObjectId();
+    await Payment.collection.insertOne({
+      _id: legacyPayId,
+      user: new mongoose.Types.ObjectId(LEARNER_LEGACY_ID),
+      itemType: 'course',
+      itemId: new mongoose.Types.ObjectId(paidCourseId),
+      itemName: 'Paid React Deep Dive',
+      unitPrice: 1200,
+      amount: 900,
+      currency: 'BDT',
+      coupon: new mongoose.Types.ObjectId(couponId),
+      discountAmount: 300,
+      status: 'pending',
+      gatewaySessionInitialized: false,
+      transactionId: legacyTx,
+      checkoutExpiresAt: new Date(Date.now() - 10000),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    await Coupon.updateOne({ _id: couponId }, { $inc: { reservedCount: 1 } });
+    await CouponUserLimit.updateOne(
+      { coupon: couponId, user: LEARNER_LEGACY_ID },
+      { $inc: { reservedCount: 1 } },
+      { upsert: true }
+    );
+    await CouponUsage.create({
+      coupon: couponId,
+      user: LEARNER_LEGACY_ID,
+      payment: legacyPayId,
+      status: 'reserved',
+    });
+
+    let legacyQueried = false;
+    setGatewayAdapter({
+      async queryTransaction({ transactionId }) {
+        legacyQueried = true;
+        return {
+          APIConnect: 'DONE',
+          element: [
+            {
+              status: 'VALID',
+              tran_id: transactionId,
+              val_id: 'LEGACY_RECOVERED_1',
+              amount: '900.00',
+              currency_type: 'BDT',
+            },
+          ],
+        };
+      },
+    });
+
+    const legacyReconcile = await reconcileExpiredPendingPayments({ _id: legacyPayId });
+    assert.equal(legacyQueried, true);
+    assert.deepEqual(legacyReconcile, { checked: 1, fulfilled: 1, released: 0, unresolved: 0 });
+    assert.equal((await Payment.findById(legacyPayId).lean()).status, 'success');
+    assert.ok(
+      await Enrollment.exists({
+        learner: LEARNER_LEGACY_ID,
+        course: paidCourseId,
+        status: 'active',
+      })
+    );
+    const cFinal = await Coupon.findById(couponId).lean();
+    assert.equal(cFinal.reservedCount, 0);
+    assert.equal(cFinal.usageCount, 2);
   });
 });
