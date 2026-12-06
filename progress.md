@@ -1,9 +1,10 @@
-# SkillBridge — Course Module Integration Checkpoint (Phase 5: Checkout, Coupons, Subscriptions & Enrollments Complete)
+# SkillBridge — Course Module Integration Checkpoint (Phase 6: Forum Live Courses & Payment Expiry Complete)
 
 **Author:** Abu Musa Rohan (Member-2)  
 **Date:** 2026-12-06  
 **Worktree Path:** `/Users/levi/Desktop/Study/10th Semester/471/SkillBridge-Course-Integration`  
 **Integration Branch:** `integration/course-module`  
+**Phase 5 Checkpoint SHA:** `137e6e3f872d02c94ea80e94e121cac2925eea93`  
 **Phase 4 Checkpoint SHA:** `2819f7e23e8040afb403a4b3fd672633ffca3bae`  
 **Phase 3.1 Checkpoint SHA:** `95291681c624a52100dca58975a88f50f771a67f`  
 **Phase 3 Checkpoint SHA:** `8489e8e31fadcf0de87d766050d69f31c223c9b8`  
@@ -131,7 +132,29 @@
 
 ---
 
-## 9. Remaining Work & Next Phases
+## 9. Work Completed in Phase 6 (Payment Expiry Reconciliation & Forum Live Courses)
 
-- **Phase 6:** Replace Discussion Forum's `DEMO_COURSES` with live approved `Course` records from MongoDB.
-- **Manual Environment Setup:** Populate local `backend/.env` with real SSLCommerz sandbox (`SSL_COMMERZ_STORE_ID`, `SSL_COMMERZ_STORE_PASSWORD`) and Cloudinary keys to smoke-test external sandboxes directly.
+1. **`f32ab7a` — Payment Expiry Gateway Reconciliation (`fix(payments): reconcile expired gateway checkouts before releasing reservations`):**
+   - Added `gatewaySessionInitialized` to `backend/models/Payment.js` and updated `reconcileExpiredPendingPayments()` / `expirePendingPayments()` in `backend/controllers/paymentController.js`.
+   - Expired checkouts with initialized gateway sessions are reconciled against the gateway first: confirmed `VALID` transactions fulfill idempotently (`usageCount +1`), verified `FAILED`/`CANCELLED`/`EXPIRED` transactions release reserved coupons cleanly, unresolved/unavailable gateway responses preserve the pending payment and coupon reservation for retry, and locally recorded checkouts with `gatewaySessionInitialized: false` release reservations immediately without querying the gateway.
+   - Switched `paymentRoutes.js` rate-limiter limits to runtime evaluation for `NODE_ENV=test` compatibility and added test `7` in `backend/tests/payments.test.js`.
+2. **`50aea68` — Forum Live Course Catalog Integration (`feat(forum): wire course discussions to live approved courses with historical fallback`):**
+   - Updated `backend/modules/discussions/adapters/external.adapter.js` (`getCoursesList`, `getApprovedCourseById`, `getForumCoursesLookup`, `resolveThreadCourseSummary`) to return minimal summary fields strictly from `approved` MongoDB `Course` documents (`coursesAreDemo: false`), while keeping historical demo threads and threads linked to archived/pending/removed courses readable with unavailable markers.
+   - Updated `backend/modules/discussions/controllers/thread.controller.js` (`getMeta`, `listThreads`, `createThread`, `getThreadDetail`, `updateThread`): rejects non-approved/demo course IDs on thread creation or explicit `courseId` reassignment, while letting authors edit unrelated fields (`title`, `body`, `skillTags`) on historical/unavailable threads without replacing their linked course.
+   - Updated `frontend/src/utils/forumCourseHelpers.js`, `ThreadCard.jsx`, `ThreadFormModal.jsx`, and `ForumPage.jsx`: distinguishes catalog load errors (`Retry Catalog`) from healthy empty catalogs (`No published courses yet`), links available courses directly to `/courses/:id`, displays non-linkable unavailable badges on historical/demo courses, and adds unit tests in `frontend/tests/forumCourseFrontend.test.mjs`.
+
+---
+
+## 10. Verification Results (Phase 6)
+
+- **Backend tests (`npm --prefix backend test`):** **58/58 passed** across 7 suites (`courseModels.test.js` 5, `courses.test.js` 13, `cv.test.js` 5, `discussions.test.js` 7, `jobPost.test.js` 11, `payments.test.js` 7 with mocked gateway + `MongoMemoryReplSet`, `skill.test.js` 4, `tracks.test.js` 6).
+- **Frontend unit tests (`node --test frontend/tests/*.test.mjs`):** **17/17 passed** across 7 suites (`courseFrontend.test.mjs` 4, `coursePlayerIsolation.test.mjs` 2, `cvSessionIsolation.test.mjs` 2, `forumCourseFrontend.test.mjs` 3, `paymentFrontend.test.mjs` 2, `trackFrontend.test.mjs` 4).
+- **Frontend production build (`npm --prefix frontend run build`):** Exited `0` (`vite build`, 1,727 modules).
+- **Isolated Browser Verification (`http://localhost:5175` -> `http://localhost:5050`):**
+  - Confirmed `/forum` renders without the old Demo placeholder notice, displays `(Unavailable: archived)` on a historical archived-course thread and `(Legacy Demo)` on seeded demo thread `660000000000000000001001`, lists strictly `approved` courses (`Fullstack Node.js Systems`, `React TypeScript Mastery`) while excluding `draft` and `archived` courses in `"New Thread"` & `"Filter by course"`, creates a live course thread linking to `/courses/:id`, edits the archived-course thread title (`PATCH` HTTP 200) without replacing `courseId`, and passes `960x800` tablet header checks (`width: 960`, theme toggle right `936 <= 960`) and `390x844` mobile responsiveness with `0` console/page errors.
+
+---
+
+## 11. Remaining Verification & External Service Gaps
+
+- Live external SSLCommerz sandbox and Cloudinary uploads remain **pending external service verification** until valid `SSL_COMMERZ_STORE_ID`, `SSL_COMMERZ_STORE_PASSWORD`, and Cloudinary credentials are configured in local `backend/.env`.

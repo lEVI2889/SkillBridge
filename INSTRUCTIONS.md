@@ -258,6 +258,19 @@ Mounted via `backend/routes/couponRoutes.js` and `backend/routes/paymentRoutes.j
 - `pages/courses/MyLearningPage.jsx` (`/my-learning`): Wired to `GET /api/payments/enrollments`, displaying active/preserved enrollments, re-enrollment CTAs for cancelled/refunded records, and Premium status.
 - **Environment (`backend/.env.example`):** Added `SSL_COMMERZ_IS_LIVE=false`, `SSL_COMMERZ_STORE_ID`, `SSL_COMMERZ_STORE_PASSWORD`, `API_BASE_URL`, `CLIENT_URL`, `PREMIUM_MONTHLY_PRICE_BDT`, `PREMIUM_DURATION_DAYS`, and `PAYMENT_PENDING_TIMEOUT_MINUTES`. Live payment mode remains disabled (`503`).
 
-### Scope Boundaries Remaining
-- Wiring Discussion Forum `DEMO_COURSES` to live approved courses remains deferred to **Phase 6**.
-- External SSLCommerz sandbox and Cloudinary verification require live sandbox/Cloudinary credentials in local `backend/.env`.
+- **Testing:** Run `npm --prefix backend test` (`node --test tests/*.test.js` executes `courseModels.test.js`, `courses.test.js`, `tracks.test.js`, `payments.test.js`, `discussions.test.js`, `cv.test.js`, `jobPost.test.js`, `skill.test.js` on `MongoMemoryReplSet`), `node --test frontend/tests/*.test.mjs` (`courseFrontend.test.mjs`, `coursePlayerIsolation.test.mjs`, `cvSessionIsolation.test.mjs`, `forumCourseFrontend.test.mjs`, `paymentFrontend.test.mjs`, `trackFrontend.test.mjs`), and `npm --prefix frontend run build`.
+
+---
+
+## 13. Phase 6 Addition — Forum Live Course Catalog & Payment Expiry Hardening (`integration/course-module`)
+
+### Discussion Forum Live Course Wiring (`/api/discussions`)
+- `backend/modules/discussions/adapters/external.adapter.js`: `getCoursesList()` and `getApprovedCourseById()` query MongoDB `Course` (`status: 'approved'`) returning minimal `{ _id, title, level, status, isAvailable, isDemo }` summaries (`coursesAreDemo: false`). `getForumCoursesLookup()` & `resolveThreadCourseSummary()` keep legacy demo threads (`isDemo: true, isAvailable: false`) and historical archived/pending/removed course threads (`isAvailable: false, unavailableReason`) readable without breaking existing thread IDs.
+- `backend/modules/discussions/controllers/thread.controller.js`: `createThread` and explicit `courseId` changes on `updateThread` enforce approved-course eligibility (`400` otherwise); unrelated edits (`title`, `body`, `skillTags`) on historical/unavailable course threads preserve `courseId` without forcing replacement.
+- `frontend/src/utils/forumCourseHelpers.js`, `frontend/src/pages/ForumPage.jsx`, `ThreadFormModal.jsx`, `ThreadCard.jsx`: Distinguishes metadata load errors (`metaError` retry banner) from empty catalogs (`No published courses yet`), links available courses to `/courses/:id`, and displays unavailable/legacy-demo badges cleanly.
+
+### Payment Expiry Reconciliation (`backend/controllers/paymentController.js`, `backend/models/Payment.js`)
+- `expirePendingPayments()` / `reconcileExpiredPendingPayments()` handle locally recorded uninitialized checkouts (`gatewaySessionInitialized: false`) explicitly by releasing coupon reservations immediately, and reconcile gateway-initialized expired checkouts (`gatewaySessionInitialized: true`) via `reconcileWithGateway()` before releasing reservations: confirmed `VALID` transactions fulfill idempotently (`finishSuccess`), verified `FAILED`/`CANCELLED`/`EXPIRED` transitions release coupons cleanly, and unreachable/unconfirmed responses preserve `status: 'pending'` and `reservedCount` for retry.
+
+### Scope Boundaries & Pending External Checks
+- External live SSLCommerz sandbox and Cloudinary browser uploads remain unverified without live/sandbox credentials in local `backend/.env`.
