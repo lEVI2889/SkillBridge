@@ -1,0 +1,833 @@
+const { describe, it, before, after, afterEach } = require('node:test');
+const assert = require('node:assert/strict');
+const jwt = require('jsonwebtoken');
+const mongoose = require('mongoose');
+const { connectDB, disconnectDB } = require('../config/db');
+const { seedSkills } = require('../scripts/seedSkills');
+const { getJwtSecret } = require('../middleware/auth');
+const {
+  setGatewayAdapter,
+  resetGatewayAdapter,
+} = require('../services/sslcommerzGateway');
+const Skill = require('../models/Skill');
+const Course = require('../models/Course');
+const CareerTrack = require('../models/CareerTrack');
+const Enrollment = require('../models/Enrollment');
+const Payment = require('../models/Payment');
+const Coupon = require('../models/Coupon');
+const CouponUsage = require('../models/CouponUsage');
+const CouponUserLimit = require('../models/CouponUserLimit');
+const Subscription = require('../models/Subscription');
+const User = require('../models/User');
+const { expirePendingPayments } = require('../controllers/paymentController');
+const app = require('../app');
+
+let server;
+let baseUrl;
+let instructor1Token;
+let instructor2Token;
+let learner1Token;
+let learner2Token;
+let recruiterToken;
+
+let seededSkillIds = [];
+let freeCourseId;
+let paidCourseId;
+let paidCourse2Id;
+let trackCourse3Id;
+let foreignCourseId;
+let freeTrackId;
+let paidTrackId;
+
+const LEARNER_1_ID = '640000000000000000000003';
+const LEARNER_2_ID = '640000000000000000000004';
+
+async function api(path, { method = 'GET', token, body, rawForm = false, redirect = 'manual' } = {}) {
+  const headers = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let requestBody;
+
+  if (body !== undefined) {
+    if (rawForm) {
+      headers['Content-Type'] = 'application/x-www-form-urlencoded';
+      requestBody = new URLSearchParams(body).toString();
+    } else {
+      headers['Content-Type'] = 'application/json';
+      requestBody = JSON.stringify(body);
+    }
+  }
+
+  const res = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers,
+    body: requestBody,
+    redirect,
+  });
+
+  const contentType = res.headers.get('content-type') || '';
+  if (contentType.includes('application/pdf')) {
+    const buf = Buffer.from(await res.arrayBuffer());
+    return { status: res.status, buffer: buf, headers: res.headers };
+  }
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data, location: res.headers.get('location') || '' };
+}
+
+function makeCourseSections(tag) {
+  return [
+    {
+      title: 'Module 1',
+      order: 0,
+      lessons: [
+        {
+          title: 'Preview Lesson',
+          type: 'text',
+          textContent: `Preview for ${tag}`,
+          order: 0,
+          isPreview: true,
+        },
+        {
+          title: 'Private Lesson',
+          type: 'text',
+          textContent: `PRIVATE_PAID_${tag}`,
+          order: 1,
+          isPreview: false,
+        },
+      ],
+    },
+  ];
+}
+
+describe('Phase 5 Checkout, Coupons, Subscriptions & Replica-Set Transactions', () => {
+  before(async () => {
+    process.env.USE_IN_MEMORY_DB = 'true';
+    process.env.NODE_ENV = 'test';
+    process.env.SSL_COMMERZ_IS_LIVE = 'false';
+    process.env.SSL_COMMERZ_STORE_ID = 'testbox';
+    process.env.SSL_COMMERZ_STORE_PASSWORD = 'testpass';
+    process.env.API_BASE_URL = 'http://127.0.0.1:5000';
+    process.env.CLIENT_URL = 'http://localhost:5173';
+    process.env.PREMIUM_MONTHLY_PRICE_BDT = '499';
+    process.env.PAYMENT_PENDING_TIMEOUT_MINUTES = '30';
+
+    await connectDB();
+    await seedSkills();
+
+    const skills = await Skill.find().limit(2).lean();
+    seededSkillIds = skills.map((s) => String(s._id));
+
+    await new Promise((resolve) => {
+      server = app.listen(0, '127.0.0.1', () => {
+        baseUrl = `http://127.0.0.1:${server.address().port}`;
+        resolve();
+      });
+    });
+
+    const [instRes, l1Res, l2Res, recRes] = await Promise.all([
+      api('/api/auth/dev-login', {
+        method: 'POST',
+        body: { personaId: '640000000000000000000005' },
+      }),
+      api('/api/auth/dev-login', {
+        method: 'POST',
+        body: { personaId: LEARNER_1_ID },
+      }),
+      api('/api/auth/dev-login', {
+        method: 'POST',
+        body: { personaId: LEARNER_2_ID },
+      }),
+      api('/api/auth/dev-login', {
+        method: 'POST',
+        body: { personaId: '640000000000000000000001' },
+      }),
+    ]);
+
+    instructor1Token = instRes.data.token;
+    learner1Token = l1Res.data.token;
+    learner2Token = l2Res.data.token;
+    recruiterToken = recRes.data.token;
+
+    instructor2Token = jwt.sign(
+      {
+        id: '640000000000000000000097',
+        name: 'Other Coupon Instructor',
+        email: 'other.coupon@skillbridge.local',
+        role: 'instructor',
+      },
+      getJwtSecret(),
+      { expiresIn: '2h' }
+    );
+
+    const now = new Date();
+    const mkApprovedCourse = async ({ title, price, isFree, instructor = '640000000000000000000005', tag }) => {
+      const c = await Course.create({
+        title,
+        description: `${title} — phase 5 approved test course for checkout & enrollment verification.`,
+        level: 'intermediate',
+        skills: seededSkillIds,
+        instructor,
+        instructorName: 'Farhan Chowdhury (Instructor)',
+        instructorEmail: 'farhan.instructor@skillbridge.local',
+        price,
+        isFree,
+        status: 'approved',
+        approvedAt: now,
+        publishedAt: now,
+        sections: makeCourseSections(tag),
+      });
+      c.publishedSnapshot = c.toObject();
+      await c.save();
+      return String(c._id);
+    };
+
+    freeCourseId = await mkApprovedCourse({
+      title: 'Free Git Mastery',
+      price: 0,
+      isFree: true,
+      tag: 'GIT',
+    });
+    paidCourseId = await mkApprovedCourse({
+      title: 'Paid React Deep Dive',
+      price: 1200,
+      isFree: false,
+      tag: 'REACT',
+    });
+    paidCourse2Id = await mkApprovedCourse({
+      title: 'Paid TypeScript Architecture',
+      price: 1500,
+      isFree: false,
+      tag: 'TS',
+    });
+    trackCourse3Id = await mkApprovedCourse({
+      title: 'Replacement Track Course Three',
+      price: 900,
+      isFree: false,
+      tag: 'C3',
+    });
+    foreignCourseId = await mkApprovedCourse({
+      title: 'Foreign Coupon Course',
+      price: 800,
+      isFree: false,
+      instructor: '640000000000000000000097',
+      tag: 'FOREIGN',
+    });
+
+    const ft = await CareerTrack.create({
+      title: 'Free Starter Bundle',
+      description: 'Free single-course career track for zero-cost bundle checkout testing.',
+      courses: [freeCourseId],
+      price: 0,
+      isFree: true,
+      instructor: '640000000000000000000005',
+      status: 'approved',
+      approvedAt: now,
+    });
+    freeTrackId = String(ft._id);
+
+    const pt = await CareerTrack.create({
+      title: 'Fullstack Paid Track',
+      description: 'Paid two-course career track covering React and TypeScript architecture.',
+      courses: [paidCourseId, paidCourse2Id],
+      price: 2200,
+      isFree: false,
+      instructor: '640000000000000000000005',
+      status: 'approved',
+      approvedAt: now,
+    });
+    paidTrackId = String(pt._id);
+  });
+
+  afterEach(() => {
+    process.env.SSL_COMMERZ_IS_LIVE = 'false';
+    resetGatewayAdapter();
+  });
+
+  after(async () => {
+    await Promise.all([
+      CouponUsage.deleteMany({}),
+      CouponUserLimit.deleteMany({}),
+      Coupon.deleteMany({}),
+      Subscription.deleteMany({}),
+      Payment.deleteMany({}),
+      Enrollment.deleteMany({}),
+      CareerTrack.deleteMany({}),
+      Course.deleteMany({}),
+      User.deleteMany({}),
+    ]);
+    await new Promise((resolve) => server.close(resolve));
+    await disconnectDB();
+  });
+
+  it('1. enforces sandbox-only mode when SSL_COMMERZ_IS_LIVE=true', async () => {
+    process.env.SSL_COMMERZ_IS_LIVE = 'true';
+    const pricingRes = await api('/api/payments/pricing');
+    assert.equal(pricingRes.status, 503);
+
+    const checkoutRes = await api('/api/payments/checkout', {
+      method: 'POST',
+      token: learner1Token,
+      body: { itemType: 'course', itemId: paidCourseId, phone: '+8801711000001' },
+    });
+    assert.equal(checkoutRes.status, 503);
+  });
+
+  it('2. supports free course & free track enrollment, blocks duplicates, and explicitly reactivates cancelled/refunded enrollments', async () => {
+    const enrollRes = await api('/api/payments/checkout', {
+      method: 'POST',
+      token: learner1Token,
+      body: { itemType: 'course', itemId: freeCourseId },
+    });
+    assert.equal(enrollRes.status, 200);
+    assert.equal(enrollRes.data.enrolled, true);
+    assert.equal(enrollRes.data.enrollment.status, 'active');
+
+    // Duplicate enrollment while active -> 409
+    const dupRes = await api('/api/payments/checkout', {
+      method: 'POST',
+      token: learner1Token,
+      body: { itemType: 'course', itemId: freeCourseId },
+    });
+    assert.equal(dupRes.status, 409);
+
+    // Simulate cancelled enrollment -> learner re-enrolling reactivates cleanly to active
+    await Enrollment.findOneAndUpdate(
+      { learner: LEARNER_1_ID, course: freeCourseId },
+      { $set: { status: 'cancelled', progressPercent: 45 } }
+    );
+    const reEnrollCancelled = await api('/api/payments/checkout', {
+      method: 'POST',
+      token: learner1Token,
+      body: { itemType: 'course', itemId: freeCourseId },
+    });
+    assert.equal(reEnrollCancelled.status, 200);
+    assert.equal(reEnrollCancelled.data.enrollment.status, 'active');
+    assert.equal(reEnrollCancelled.data.enrollment.progressPercent, 0);
+
+    // Simulate refunded enrollment -> re-enrolling via free CareerTrack reactivates cleanly
+    await Enrollment.findOneAndUpdate(
+      { learner: LEARNER_1_ID, course: freeCourseId },
+      { $set: { status: 'refunded', progressPercent: 80 } }
+    );
+    const reEnrollTrack = await api('/api/payments/checkout', {
+      method: 'POST',
+      token: learner1Token,
+      body: { itemType: 'careerTrack', itemId: freeTrackId },
+    });
+    assert.equal(reEnrollTrack.status, 200);
+    assert.equal(reEnrollTrack.data.enrolled, true);
+    const reactivatedDoc = await Enrollment.findOne({
+      learner: LEARNER_1_ID,
+      course: freeCourseId,
+    }).lean();
+    assert.equal(reactivatedDoc.status, 'active');
+    assert.equal(reactivatedDoc.progressPercent, 0);
+  });
+
+  it('3. enforces coupon scoping, limits, 100%-off atomic redemption, and server-side BDT checkout for courses', async () => {
+    // Non-instructor cannot create coupons
+    assert.equal(
+      (
+        await api('/api/coupons/mine', { token: recruiterToken })
+      ).status,
+      403
+    );
+
+    // Foreign course scope rejected (403)
+    const foreignCoupon = await api('/api/coupons', {
+      method: 'POST',
+      token: instructor1Token,
+      body: {
+        code: 'BADSCOPE',
+        discountType: 'fixed',
+        discountValue: 100,
+        expiresAt: new Date(Date.now() + 86400000).toISOString(),
+        usageLimit: 5,
+        perUserLimit: 1,
+        applicableCourses: [foreignCourseId],
+        applicableTracks: [],
+        isActive: true,
+      },
+    });
+    assert.equal(foreignCoupon.status, 403);
+
+    // Create 100%-off coupon scoped strictly to paidCourseId with total usageLimit=1
+    const c100Res = await api('/api/coupons', {
+      method: 'POST',
+      token: instructor1Token,
+      body: {
+        code: 'FREE100',
+        discountType: 'percent',
+        discountValue: 100,
+        expiresAt: new Date(Date.now() + 86400000).toISOString(),
+        usageLimit: 1,
+        perUserLimit: 1,
+        applicableCourses: [paidCourseId],
+        applicableTracks: [],
+        isActive: true,
+      },
+    });
+    assert.equal(c100Res.status, 201);
+
+    // Cannot apply FREE100 to paidCourse2Id (out of scope) or premium
+    assert.equal(
+      (
+        await api('/api/payments/coupon/validate', {
+          method: 'POST',
+          token: learner1Token,
+          body: { code: 'FREE100', itemType: 'course', itemId: paidCourse2Id },
+        })
+      ).status,
+      400
+    );
+
+    // Validated 100% coupon shows BDT 0 due
+    const valRes = await api('/api/payments/coupon/validate', {
+      method: 'POST',
+      token: learner1Token,
+      body: { code: 'FREE100', itemType: 'course', itemId: paidCourseId },
+    });
+    assert.equal(valRes.status, 200);
+    assert.equal(valRes.data.discountAmount, 1200);
+    assert.equal(valRes.data.amount, 0);
+
+    // Checkout with 100% coupon grants access immediately inside transaction and redeems coupon cleanly
+    const zeroPayRes = await api('/api/payments/checkout', {
+      method: 'POST',
+      token: learner1Token,
+      body: { itemType: 'course', itemId: paidCourseId, couponCode: 'FREE100' },
+    });
+    assert.equal(zeroPayRes.status, 200);
+    assert.equal(zeroPayRes.data.enrolled, true);
+
+    const couponAfter = await Coupon.findById(c100Res.data.coupon._id).lean();
+    assert.equal(couponAfter.usageCount, 1);
+    assert.equal(couponAfter.reservedCount, 0);
+
+    // Second learner hits total usageLimit=1 -> 400
+    const exhaustedRes = await api('/api/payments/checkout', {
+      method: 'POST',
+      token: learner2Token,
+      body: {
+        itemType: 'course',
+        itemId: paidCourseId,
+        couponCode: 'FREE100',
+        phone: '+8801711000002',
+      },
+    });
+    assert.equal(exhaustedRes.status, 400);
+    assert.match(exhaustedRes.data.message, /usage limit/i);
+
+    // Ownership checks on coupon mutations & receipt ownership on zeroPayRes.data.paymentId
+    assert.equal(
+      (
+        await api(`/api/coupons/${c100Res.data.coupon._id}`, {
+          method: 'DELETE',
+          token: instructor2Token,
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await api(`/api/payments/${zeroPayRes.data.paymentId}/receipt`, {
+          token: learner2Token,
+        })
+      ).status,
+      403
+    );
+    const pdfRes = await api(`/api/payments/${zeroPayRes.data.paymentId}/receipt`, {
+      token: learner1Token,
+    });
+    assert.equal(pdfRes.status, 200);
+    assert.equal(pdfRes.buffer.subarray(0, 5).toString('utf8'), '%PDF-');
+  });
+
+  it('4. preserves checkout-time ordered bundle contents across post-checkout edits and handles duplicate IPN/success idempotently', async () => {
+    // Learner 1 starts paid Career Track checkout for [paidCourseId, paidCourse2Id] at BDT 2200
+    // Also seed partial progress on paidCourseId to prove bundle fulfillment preserves existing active progress!
+    await Enrollment.findOneAndUpdate(
+      { learner: LEARNER_1_ID, course: paidCourseId },
+      { $set: { progressPercent: 60 } }
+    );
+
+    // Instructor creates BDT 200 fixed track coupon
+    const trackCoupon = await api('/api/coupons', {
+      method: 'POST',
+      token: instructor1Token,
+      body: {
+        code: 'TRACK200',
+        discountType: 'fixed',
+        discountValue: 200,
+        expiresAt: new Date(Date.now() + 86400000).toISOString(),
+        usageLimit: 5,
+        perUserLimit: 1,
+        applicableCourses: [],
+        applicableTracks: [paidTrackId],
+        isActive: true,
+      },
+    });
+    assert.equal(trackCoupon.status, 201);
+
+    let initializedPayload = null;
+    setGatewayAdapter({
+      async initSession(payload) {
+        initializedPayload = payload;
+        return {
+          status: 'SUCCESS',
+          GatewayPageURL: `https://sandbox.sslcommerz.com/gw/${payload.tran_id}`,
+        };
+      },
+      async validatePayment({ valId }) {
+        return {
+          status: 'VALID',
+          val_id: valId,
+          tran_id: initializedPayload.tran_id,
+          amount: '2000.00',
+          currency: 'BDT',
+        };
+      },
+      async queryTransaction() {
+        return { status: 'FAILED' };
+      },
+    });
+
+    const checkoutRes = await api('/api/payments/checkout', {
+      method: 'POST',
+      token: learner1Token,
+      body: {
+        itemType: 'careerTrack',
+        itemId: paidTrackId,
+        couponCode: 'TRACK200',
+        phone: '+8801711000009',
+      },
+    });
+    assert.equal(checkoutRes.status, 201);
+    assert.equal(checkoutRes.data.amount, 2000);
+    assert.equal(initializedPayload.total_amount, '2000.00');
+    assert.equal(initializedPayload.currency, 'BDT');
+
+    // Coupon is reserved while checkout is pending; instructor cannot edit/delete coupon yet
+    assert.equal(
+      (
+        await api(`/api/coupons/${trackCoupon.data.coupon._id}`, {
+          method: 'DELETE',
+          token: instructor1Token,
+        })
+      ).status,
+      409
+    );
+
+    // MUTATE the CareerTrack AFTER checkout started: swap to [trackCourse3Id] cleanly!
+    const editTrackRes = await api(`/api/tracks/${paidTrackId}`, {
+      method: 'PUT',
+      token: instructor1Token,
+      body: {
+        title: 'Mutated Track Post-Checkout',
+        description: 'Changed courses after learner 1 already initiated checkout.',
+        courses: [trackCourse3Id],
+        price: 3500,
+        isFree: false,
+      },
+    });
+    assert.equal(editTrackRes.status, 200);
+
+    // Duplicate concurrent gateway notifications (/callback/ipn + /callback/success) arrive simultaneously!
+    const [ipnRes, successRes] = await Promise.all([
+      api('/api/payments/callback/ipn', {
+        method: 'POST',
+        rawForm: true,
+        body: {
+          status: 'VALID',
+          tran_id: checkoutRes.data.transactionId,
+          val_id: 'VAL_TRACK_1',
+        },
+      }),
+      api('/api/payments/callback/success', {
+        method: 'POST',
+        rawForm: true,
+        body: {
+          status: 'VALID',
+          tran_id: checkoutRes.data.transactionId,
+          val_id: 'VAL_TRACK_1',
+        },
+      }),
+    ]);
+
+    assert.equal(ipnRes.status, 200);
+    assert.equal(successRes.status, 302);
+    assert.match(successRes.location, /\/payment\/success\?payment=/);
+
+    // Learner 1 received paidCourse2Id (from checkout-time snapshot), did NOT receive trackCourse3Id,
+    // and existing progress on paidCourseId remained 60%!
+    const e1 = await Enrollment.findOne({ learner: LEARNER_1_ID, course: paidCourseId }).lean();
+    const e2 = await Enrollment.findOne({ learner: LEARNER_1_ID, course: paidCourse2Id }).lean();
+    const e3 = await Enrollment.findOne({ learner: LEARNER_1_ID, course: trackCourse3Id }).lean();
+    assert.equal(e1.progressPercent, 60);
+    assert.equal(e2.status, 'active');
+    assert.equal(String(e2.careerTrack), paidTrackId);
+    assert.equal(e3, null);
+
+    // Coupon redeemed EXACTLY ONCE across concurrent callbacks
+    const finalCoupon = await Coupon.findById(trackCoupon.data.coupon._id).lean();
+    assert.equal(finalCoupon.usageCount, 1);
+    assert.equal(finalCoupon.reservedCount, 0);
+
+    // Repeated IPN notification afterwards still returns 200 idempotently without incrementing usageCount
+    const replayIpn = await api('/api/payments/callback/ipn', {
+      method: 'POST',
+      rawForm: true,
+      body: {
+        status: 'VALID',
+        tran_id: checkoutRes.data.transactionId,
+        val_id: 'VAL_TRACK_1',
+      },
+    });
+    assert.equal(replayIpn.status, 200);
+    assert.equal((await Coupon.findById(trackCoupon.data.coupon._id).lean()).usageCount, 1);
+
+    // Out-of-order /fail callback after success CANNOT downgrade success payment
+    const lateFail = await api('/api/payments/callback/fail', {
+      method: 'POST',
+      rawForm: true,
+      body: { tran_id: checkoutRes.data.transactionId },
+    });
+    assert.equal(lateFail.status, 302);
+    assert.match(lateFail.location, /\/payment\/success/);
+    assert.equal((await Payment.findById(checkoutRes.data.paymentId).lean()).status, 'success');
+  });
+
+  it('5. blocks spoofed/mismatched verification, reconciles failure/cancellation & expiry releasing coupons, and enforces safe payment fields', async () => {
+    const couponRes = await api('/api/coupons', {
+      method: 'POST',
+      token: instructor1Token,
+      body: {
+        code: 'RECOVER50',
+        discountType: 'percent',
+        discountValue: 50,
+        expiresAt: new Date(Date.now() + 86400000).toISOString(),
+        usageLimit: 3,
+        perUserLimit: 1,
+        applicableCourses: [paidCourseId],
+        applicableTracks: [],
+        isActive: true,
+      },
+    });
+    assert.equal(couponRes.status, 201);
+
+    // A) Amount / currency mismatch at gateway validator -> no enrollment granted, reconciled failure releases coupon
+    let currentTx = '';
+    setGatewayAdapter({
+      async initSession(payload) {
+        currentTx = payload.tran_id;
+        return { status: 'SUCCESS', GatewayPageURL: 'https://sandbox.sslcommerz.com/gw/a' };
+      },
+      async validatePayment({ valId }) {
+        return {
+          status: 'VALID',
+          val_id: valId,
+          tran_id: currentTx,
+          amount: '100.00', // mismatched! expected 600.00
+          currency: 'USD', // mismatched currency!
+        };
+      },
+      async queryTransaction() {
+        return { status: 'FAILED', tran_id: currentTx };
+      },
+    });
+
+    const badCheckout = await api('/api/payments/checkout', {
+      method: 'POST',
+      token: learner2Token,
+      body: {
+        itemType: 'course',
+        itemId: paidCourseId,
+        couponCode: 'RECOVER50',
+        phone: '+8801711000010',
+      },
+    });
+    assert.equal(badCheckout.status, 201);
+
+    const badSuccess = await api('/api/payments/callback/success', {
+      method: 'POST',
+      rawForm: true,
+      body: { tran_id: currentTx, val_id: 'BAD_VAL' },
+    });
+    assert.equal(badSuccess.status, 302);
+    assert.match(badSuccess.location, /\/payment\/failed/);
+    assert.equal(
+      await Enrollment.exists({ learner: LEARNER_2_ID, course: paidCourseId }),
+      null
+    );
+    assert.equal((await Coupon.findById(couponRes.data.coupon._id).lean()).reservedCount, 0);
+
+    // B) Reconcile cancel callback: first if gateway reports unreachable (remains pending!), then gateway confirms CANCELLED
+    setGatewayAdapter({
+      async initSession(payload) {
+        currentTx = payload.tran_id;
+        return { status: 'SUCCESS', GatewayPageURL: 'https://sandbox.sslcommerz.com/gw/b' };
+      },
+      async queryTransaction() {
+        throw new Error('ECONNRESET sandbox unreachable');
+      },
+    });
+
+    const c2Res = await api('/api/payments/checkout', {
+      method: 'POST',
+      token: learner2Token,
+      body: {
+        itemType: 'course',
+        itemId: paidCourseId,
+        couponCode: 'RECOVER50',
+        phone: '+8801711000011',
+      },
+    });
+    assert.equal(c2Res.status, 201);
+
+    // Unreachable gateway during /cancel keeps authoritative payment status pending (safe reconciliation)
+    const cancelUnreachable = await api('/api/payments/callback/cancel', {
+      method: 'POST',
+      rawForm: true,
+      body: { tran_id: currentTx },
+    });
+    assert.equal(cancelUnreachable.status, 302);
+    assert.match(cancelUnreachable.location, /\/payment\/pending/);
+    assert.equal((await Payment.findById(c2Res.data.paymentId).lean()).status, 'pending');
+
+    // Now gateway confirms CANCELLED -> status becomes cancelled and coupon reservation releases
+    setGatewayAdapter({
+      async queryTransaction() {
+        return { status: 'CANCELLED', tran_id: currentTx };
+      },
+    });
+    const cancelConfirmed = await api('/api/payments/callback/cancel', {
+      method: 'POST',
+      rawForm: true,
+      body: { tran_id: currentTx },
+    });
+    assert.equal(cancelConfirmed.status, 302);
+    assert.match(cancelConfirmed.location, /\/payment\/cancelled/);
+    assert.equal((await Payment.findById(c2Res.data.paymentId).lean()).status, 'cancelled');
+    assert.equal((await Coupon.findById(couponRes.data.coupon._id).lean()).reservedCount, 0);
+
+    // Receipt on cancelled payment must be rejected (409)
+    assert.equal(
+      (
+        await api(`/api/payments/${c2Res.data.paymentId}/receipt`, {
+          token: learner2Token,
+        })
+      ).status,
+      409
+    );
+
+    // C) Expiry reconciliation releases reserved coupon after checkoutExpiresAt elapses
+    setGatewayAdapter({
+      async initSession(payload) {
+        currentTx = payload.tran_id;
+        return { status: 'SUCCESS', GatewayPageURL: 'https://sandbox.sslcommerz.com/gw/c' };
+      },
+    });
+    const expRes = await api('/api/payments/checkout', {
+      method: 'POST',
+      token: learner2Token,
+      body: {
+        itemType: 'course',
+        itemId: paidCourseId,
+        couponCode: 'RECOVER50',
+        phone: '+8801711000012',
+      },
+    });
+    assert.equal(expRes.status, 201);
+    assert.equal((await Coupon.findById(couponRes.data.coupon._id).lean()).reservedCount, 1);
+
+    await Payment.findByIdAndUpdate(expRes.data.paymentId, {
+      $set: { checkoutExpiresAt: new Date(Date.now() - 5000) },
+    });
+    const expiredCount = await expirePendingPayments();
+    assert.equal(expiredCount, 1);
+    assert.equal((await Payment.findById(expRes.data.paymentId).lean()).status, 'failed');
+    assert.equal((await Coupon.findById(couponRes.data.coupon._id).lean()).reservedCount, 0);
+
+    // Payment history omits internal gatewayResponse & gatewayValidationId
+    const myPay = await api('/api/payments/mine', { token: learner2Token });
+    assert.equal(myPay.status, 200);
+    assert.ok(myPay.data.payments.length >= 3);
+    for (const p of myPay.data.payments) {
+      assert.equal(p.gatewayResponse, undefined);
+      assert.equal(p.gatewayValidationId, undefined);
+    }
+  });
+
+  it('6. fulfills cumulative premium subscriptions cleanly and keeps archived/re-review enrolled courses accessible in /my-learning', async () => {
+    let txPrem = '';
+    setGatewayAdapter({
+      async initSession(payload) {
+        txPrem = payload.tran_id;
+        return { status: 'SUCCESS', GatewayPageURL: `https://sandbox.sslcommerz.com/gw/${txPrem}` };
+      },
+      async validatePayment({ valId }) {
+        return {
+          status: 'VALID',
+          val_id: valId,
+          tran_id: txPrem,
+          amount: '499.00',
+          currency: 'BDT',
+        };
+      },
+    });
+
+    const p1 = await api('/api/payments/checkout', {
+      method: 'POST',
+      token: learner1Token,
+      body: { itemType: 'premium', phone: '+8801711000020' },
+    });
+    assert.equal(p1.status, 201);
+    await api('/api/payments/callback/ipn', {
+      method: 'POST',
+      rawForm: true,
+      body: { status: 'VALID', tran_id: txPrem, val_id: 'PREM_1' },
+    });
+
+    const userAfter1 = await User.findById(LEARNER_1_ID).lean();
+    assert.equal(userAfter1.subscriptionStatus, 'active');
+    const firstExpiry = new Date(userAfter1.subscriptionExpiresAt).getTime();
+
+    // Second premium purchase extends cumulatively by another duration window
+    const p2 = await api('/api/payments/checkout', {
+      method: 'POST',
+      token: learner1Token,
+      body: { itemType: 'premium', phone: '+8801711000020' },
+    });
+    assert.equal(p2.status, 201);
+    await api('/api/payments/callback/ipn', {
+      method: 'POST',
+      rawForm: true,
+      body: { status: 'VALID', tran_id: txPrem, val_id: 'PREM_2' },
+    });
+
+    const userAfter2 = await User.findById(LEARNER_1_ID).lean();
+    const secondExpiry = new Date(userAfter2.subscriptionExpiresAt).getTime();
+    assert.ok(secondExpiry - firstExpiry >= 29 * 86400000);
+    assert.equal(await Subscription.countDocuments({ user: LEARNER_1_ID }), 2);
+
+    // Archive paidCourse2Id and put freeCourseId in pending re-review:
+    // Both must remain present in /api/payments/enrollments AND accessible via /api/courses/:id/content!
+    await Course.findByIdAndUpdate(paidCourse2Id, { $set: { status: 'archived' } });
+    await Course.findByIdAndUpdate(freeCourseId, { $set: { status: 'pending' } });
+
+    const enrollmentsRes = await api('/api/payments/enrollments', { token: learner1Token });
+    assert.equal(enrollmentsRes.status, 200);
+    assert.equal(enrollmentsRes.data.subscription.status, 'active');
+    const enrolledIds = enrollmentsRes.data.enrollments.map((e) => String(e.course._id));
+    assert.ok(enrolledIds.includes(paidCourse2Id));
+    assert.ok(enrolledIds.includes(freeCourseId));
+
+    const archivedContent = await api(`/api/courses/${paidCourse2Id}/content`, {
+      token: learner1Token,
+    });
+    assert.equal(archivedContent.status, 200);
+    assert.equal(archivedContent.data.previewOnly, false);
+    assert.ok(
+      JSON.stringify(archivedContent.data.course).includes('PRIVATE_PAID_TS')
+    );
+  });
+});

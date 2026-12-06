@@ -9,6 +9,8 @@ const cvRoutes = require('./routes/cvRoutes');
 const discussionRoutes = require('./modules/discussions/routes/discussion.routes');
 const courseRoutes = require('./routes/courseRoutes');
 const trackRoutes = require('./routes/trackRoutes');
+const couponRoutes = require('./routes/couponRoutes');
+const paymentRoutes = require('./routes/paymentRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const uploadRoutes = require('./routes/uploadRoutes');
 const { isDevAuthEnabled } = require('./middleware/auth');
@@ -27,6 +29,7 @@ app.use(
   })
 );
 app.use(express.json({ limit: '2mb' }));
+app.use(express.urlencoded({ extended: false, limit: '256kb' }));
 
 app.get('/api/health', (req, res) => {
   res.json({
@@ -43,6 +46,8 @@ app.use('/api/cv', cvRoutes);
 app.use('/api/discussions', discussionRoutes);
 app.use('/api/courses', courseRoutes);
 app.use('/api/tracks', trackRoutes);
+app.use('/api/coupons', couponRoutes);
+app.use('/api/payments', paymentRoutes);
 app.use('/api/admin/courses', adminRoutes);
 app.use('/api/uploads', uploadRoutes);
 
@@ -87,7 +92,9 @@ app.use((err, req, res, next) => {
   if (err && Number.isInteger(err.status) && err.status >= 400 && err.status < 600) {
     if (err.status >= 500) {
       console.error(err);
-      return res.status(err.status).json({ message: 'Internal server error.' });
+      return res.status(err.status).json({
+        message: err.expose ? err.message : 'Internal server error.',
+      });
     }
     return res.status(err.status).json({
       message: err.message,
