@@ -241,3 +241,16 @@
 - `node --test frontend/tests/jobDisplay.test.mjs`: **4/4 passed**.
 - `node --test frontend/tests/*.test.mjs`: **21/21 passed** across 8 suites.
 - `npm --prefix frontend run build`: exited `0` (`vite build`, 1,728 modules).
+
+---
+
+## 16. PR Preparation & User Live Verification (2026-12-07)
+
+- **User-Reported Live Adzuna Verification (2026-12-07, UK / London):**
+  - First London (`country=gb`) import created **5** jobs.
+  - Repeating the same London import updated all **5** existing records and created **0** duplicates.
+  - All **5** imported jobs appeared in `GET /api/jobs` and on the homepage (`#jobs`) with UK market labels (`Adzuna • United Kingdom (gb)`) and estimated `GBP` salaries.
+  - Clicking one `"Apply on Adzuna"` link opened the matching Adzuna listing in a new tab; Adzuna displayed a regional restriction, so external application completion was not verified.
+- **Known Limitations:**
+  - `HomepagePage.jsx` (`#jobs`) displays at most 6 open cards (`jobs.slice(0, 6)`), without pagination, search, or market filters.
+  - Downstream application completion on Adzuna's external listing page was not verified due to Adzuna's regional restriction on the opened UK listing (and Bangladesh `bd` remains unsupported by Adzuna).

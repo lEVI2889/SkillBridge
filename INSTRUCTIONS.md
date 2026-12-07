@@ -326,3 +326,7 @@ npm --prefix backend run import:adzuna -- --country=gb --what="software engineer
   - Reuses the `#jobs` card layout to display imported Adzuna listings alongside recruiter posts: renders provider/market badges on `source === 'adzuna'`, accurate currency/missing-salary formatting, missing job-type/deadline/location fallbacks, `Apply on Adzuna` external links (`target="_blank" rel="noopener noreferrer"`) only when `getSafeExternalApplyUrl(job.externalUrl)` is valid (`Apply link unavailable` otherwise), and preserves `View in Workspace` + `/recruiter/jobs` management for recruiter posts.
 - `frontend/tests/jobDisplay.test.mjs`:
   - Unit tests covering complete, one-sided, predicted, and missing salaries, missing `jobType` and `deadline`, provider/market labels, employer display, and HTTP(S)-only external apply links.
+
+### Known Limitations (Phase 1 & Phase 2)
+- **Homepage Six-Card Limit:** `HomepagePage.jsx` (`#jobs`) renders up to six open job cards (`jobs.slice(0, 6)`) without search, pagination, or market filters; `GET /api/jobs` continues returning the full open list.
+- **External Application Flow & Regional Access:** Live UK (`gb`) import verification confirmed `Apply on Adzuna` opens the matching external Adzuna listing in a new tab, where Adzuna displayed a regional restriction; downstream application completion on the external site remains unverified.
