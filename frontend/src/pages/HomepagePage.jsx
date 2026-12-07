@@ -1,29 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, ArrowRight, RefreshCw } from 'lucide-react';
+import { AlertCircle, ArrowRight, ExternalLink, RefreshCw } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { HOMEPAGE_TRACKS, PREVIEW_THREADS } from '../data/previewContent';
 import { HeroIllustration, TrackCardArtwork } from '../components/Illustrations';
-
-function formatBDT(amount) {
-  return new Intl.NumberFormat('en-BD').format(Number(amount || 0));
-}
-
-function formatDate(iso) {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
-}
-
-function formatJobType(jobType) {
-  if (!jobType) return 'Role';
-  return jobType.charAt(0).toUpperCase() + jobType.slice(1);
-}
+import {
+  formatJobDeadline,
+  formatJobSalary,
+  formatJobType,
+  getJobEmployerName,
+  getProviderMarketLabel,
+  getSafeExternalApplyUrl,
+} from '../utils/jobDisplayHelpers';
 
 export default function HomepagePage({ onOpenRoleModal, onJumpToSection }) {
   const navigate = useNavigate();
@@ -217,7 +205,7 @@ export default function HomepagePage({ onOpenRoleModal, onJumpToSection }) {
                 Job Opportunities
               </h2>
               <p className="font-body text-body-md md:text-body-lg text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty">
-                Transparent compensation in BDT, verified deadlines, and direct skill matching from employers in Bangladesh.
+                Live recruiter roles in BDT and curated market listings via Adzuna with shared skill matching.
               </p>
             </div>
             <button
@@ -290,9 +278,13 @@ export default function HomepagePage({ onOpenRoleModal, onJumpToSection }) {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
               {jobs.slice(0, 6).map((job) => {
+                const isAdzuna = job.source === 'adzuna';
                 const isInternship = job.jobType === 'internship';
+                const hasJobType = typeof job.jobType === 'string' && job.jobType.trim() !== '';
                 const reqSkills = job.requiredSkills || [];
                 const niceSkills = job.niceToHaveSkills || [];
+                const providerMarketLabel = getProviderMarketLabel(job);
+                const applyUrl = isAdzuna ? getSafeExternalApplyUrl(job.externalUrl) : null;
 
                 return (
                   <article
@@ -301,18 +293,27 @@ export default function HomepagePage({ onOpenRoleModal, onJumpToSection }) {
                   >
                     <div className="flex flex-col gap-3">
                       <header className="flex flex-col gap-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className={
-                              isInternship
-                                ? 'inline-flex items-center px-3 py-1 rounded-full bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container font-label text-label-md'
-                                : 'inline-flex items-center px-3 py-1 rounded-full bg-light-tertiary-container dark:bg-dark-tertiary-container text-light-on-tertiary-container dark:text-dark-on-tertiary-container font-label text-label-md'
-                            }
-                          >
-                            {formatJobType(job.jobType)}
-                          </span>
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={
+                                !hasJobType
+                                  ? 'inline-flex items-center px-3 py-1 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-label-md'
+                                  : isInternship
+                                    ? 'inline-flex items-center px-3 py-1 rounded-full bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container font-label text-label-md'
+                                    : 'inline-flex items-center px-3 py-1 rounded-full bg-light-tertiary-container dark:bg-dark-tertiary-container text-light-on-tertiary-container dark:text-dark-on-tertiary-container font-label text-label-md'
+                              }
+                            >
+                              {formatJobType(job.jobType)}
+                            </span>
+                            {providerMarketLabel && (
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-label-sm">
+                                {providerMarketLabel}
+                              </span>
+                            )}
+                          </div>
                           <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                            {job.location}
+                            {(typeof job.location === 'string' && job.location.trim()) || 'Location not specified'}
                           </span>
                         </div>
                         <div>
@@ -320,51 +321,76 @@ export default function HomepagePage({ onOpenRoleModal, onJumpToSection }) {
                             {job.title}
                           </h3>
                           <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                            {job.recruiterName || 'SkillBridge Hiring Partner'}
+                            {getJobEmployerName(job)}
                           </p>
                         </div>
                       </header>
 
                       <p className="font-mono text-mono-md text-coral-accent dark:text-dark-primary tabular-nums">
-                        {job.currency || 'BDT'} {formatBDT(job.salaryMin)} –{' '}
-                        {formatBDT(job.salaryMax)} / mo
+                        {formatJobSalary(job)}
                       </p>
 
-                      <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant line-clamp-2">
-                        {job.description}
-                      </p>
+                      {job.description ? (
+                        <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant line-clamp-2">
+                          {job.description}
+                        </p>
+                      ) : (
+                        <p className="font-body text-body-sm text-light-on-surface-variant/75 dark:text-dark-on-surface-variant/75 italic">
+                          No description provided.
+                        </p>
+                      )}
 
-                      <div className="flex flex-wrap gap-2">
-                        {reqSkills.map((skill) => (
-                          <span
-                            key={skill._id || skill}
-                            className="px-2.5 py-1 rounded bg-light-secondary-container/70 dark:bg-dark-secondary-container/70 font-label text-label-md text-light-on-secondary-container dark:text-dark-on-secondary-container"
-                          >
-                            {skill.name || skill}
-                          </span>
-                        ))}
-                        {niceSkills.map((skill) => (
-                          <span
-                            key={skill._id || skill}
-                            className="px-2.5 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container-high font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant"
-                          >
-                            +{skill.name || skill}
-                          </span>
-                        ))}
-                      </div>
+                      {(reqSkills.length > 0 || niceSkills.length > 0) && (
+                        <div className="flex flex-wrap gap-2">
+                          {reqSkills.map((skill) => (
+                            <span
+                              key={skill._id || skill}
+                              className="px-2.5 py-1 rounded bg-light-secondary-container/70 dark:bg-dark-secondary-container/70 font-label text-label-md text-light-on-secondary-container dark:text-dark-on-secondary-container"
+                            >
+                              {skill.name || skill}
+                            </span>
+                          ))}
+                          {niceSkills.map((skill) => (
+                            <span
+                              key={skill._id || skill}
+                              className="px-2.5 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container-high font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                            >
+                              +{skill.name || skill}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     <footer className="pt-4 border-t border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-3">
                       <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                        Closes {formatDate(job.deadline)}
+                        {formatJobDeadline(job.deadline)}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => navigate('/recruiter/jobs')}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-light-secondary dark:bg-dark-primary text-light-on-secondary dark:text-dark-on-primary font-label text-label-lg transition-colors duration-state-change hover:opacity-90"
-                      >
-                        <span>View in Workspace</span>
-                      </button>
+                      {isAdzuna ? (
+                        applyUrl ? (
+                          <a
+                            href={applyUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-light-secondary dark:bg-dark-primary text-light-on-secondary dark:text-dark-on-primary font-label text-label-lg transition-colors duration-state-change hover:opacity-90"
+                          >
+                            <span>Apply on Adzuna</span>
+                            <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                          </a>
+                        ) : (
+                          <span className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            Apply link unavailable
+                          </span>
+                        )
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => navigate('/recruiter/jobs')}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-light-secondary dark:bg-dark-primary text-light-on-secondary dark:text-dark-on-primary font-label text-label-lg transition-colors duration-state-change hover:opacity-90"
+                        >
+                          <span>View in Workspace</span>
+                        </button>
+                      )}
                     </footer>
                   </article>
                 );

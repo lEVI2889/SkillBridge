@@ -276,3 +276,57 @@ Mounted via `backend/routes/couponRoutes.js` and `backend/routes/paymentRoutes.j
 
 ### Scope Boundaries & Pending External Checks
 - External live SSLCommerz sandbox and Cloudinary browser uploads remain unverified without live/sandbox credentials in local `backend/.env`.
+
+---
+
+## 14. Module 2 Member 2 Phase 1 Addition — Adzuna Job Import & Auto-Tagging (`feature/m2-m2-adzuna-import`)
+
+### Adzuna API Market Coverage & Endpoint Contract
+- **Endpoint:** `GET https://api.adzuna.com/v1/api/jobs/{country}/search/{page}` with server-side `app_id`, `app_key`, `results_per_page`, `what` (keyword), and `where` (location).
+- **Supported Markets (`ADZUNA_MARKETS`):** `at`, `au`, `be`, `br`, `ca`, `ch`, `de`, `es`, `fr`, `gb`, `in`, `it`, `mx`, `nl`, `nz`, `pl`, `sg`, `us`, `za`.
+- **Bangladesh Coverage:** Adzuna does **not** support Bangladesh (`bd`). Requests targeting `bd` are rejected explicitly, and Phase 1 defaults to documented market `gb` (`United Kingdom (gb)`) with `externalMarket` and `marketLabel` recorded on every imported job.
+
+### Files Created / Modified
+- `backend/models/JobPost.js`:
+  - Preserves recruiter requirements when `source !== 'adzuna'`, while allowing `source: 'adzuna'` records to omit `recruiter`, `salaryMin`, `salaryMax`, `jobType`, `deadline`, `location`, and `description` without fabricating defaults.
+  - Adds provider fields `companyName`, `salaryIsPredicted`, `externalId`, `externalUrl`, `externalMarket`, `marketLabel`, `providerCreatedAt`, and `importedAt`.
+  - Adds database-enforced unique partial index `{ source: 1, externalMarket: 1, externalId: 1 }` (`partialFilterExpression: { externalId: { $type: 'string' } }`) to deduplicate repeated and concurrent imports while keeping recruiter posts unindexed.
+- `backend/controllers/jobPostController.js`:
+  - `GET /api/jobs` (`status=open` / default): returns open recruiter posts alongside open imported jobs whose closing date is either `null` (no closing date provided by Adzuna) or in the future (`deadline > now`); imported jobs with elapsed closing dates (`deadline <= now`) are excluded from open results and surfaced under `?status=closed`.
+  - `GET /api/jobs/mine` and `assertOwnership()` explicitly exclude `source === 'adzuna'` records (`403` on recruiter `PATCH`/`close`/`reopen`/`DELETE` attempts).
+- `backend/services/adzunaImporter.js`:
+  - Validates documented Adzuna country codes, forwards `what` and `where` filters, redacts credentials from any transport error, maps missing provider fields honestly (`null`/`''`), maps recognized skills via `Skill` (`slug`, `name`, `normalizedName`, `aliases`) and `normalizeSkillSlug()`, and performs atomic upserts with `E11000` race recovery.
+- `backend/scripts/importAdzunaJobs.js`, `backend/package.json` (`import:adzuna`), `backend/.env.example`:
+  - Local CLI importer reading server-side `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, and optional `ADZUNA_COUNTRY` (default `gb`).
+- `backend/tests/adzunaImport.test.js`:
+  - Mocked-fetch integration tests covering market validation (`bd` rejection), `what`/`where`/CLI arg forwarding, shared skill normalization (including `C++`, `C#`, aliases, and avoiding false-positive `JS` on `Node.js`), honest missing-data representation, repeated + concurrent DB deduplication, public API visibility with expired/missing closing dates, and recruiter ownership protections.
+
+### Local Run Instructions
+```bash
+# Configure ADZUNA_APP_ID and ADZUNA_APP_KEY in backend/.env (never commit credentials)
+npm --prefix backend run import:adzuna -- --country=gb --what="software engineer" --where="london" --page=1 --results=20
+```
+
+### Missing Data & Closing Date Rules
+- **No Fabrication:** Missing provider `salary_min`/`salary_max` remain `null` (with `currency: null` when both bounds are absent; otherwise the market's ISO currency such as `GBP`); missing `contract_time`/`contract_type` remains `jobType: null`; `recruiter` stays `null` (`recruiterName: ''`, `companyName` stores Adzuna `company.display_name`); invalid/non-HTTP(S) `redirect_url` values become `externalUrl: null`.
+- **Closing Dates:** Adzuna's standard search response exposes `created` and omits closing/expiry dates. Imported jobs with `deadline: null` stay open in `GET /api/jobs`; imported jobs carrying an elapsed provider closing date are marked `closed` at import time and dynamically excluded from open `GET /api/jobs` results once `deadline <= now`.
+
+---
+
+## 15. Module 2 Member 2 Phase 2 Addition — Public Jobs UI Integration (`feature/m2-m2-adzuna-import`)
+
+### Frontend Files Created / Modified
+- `frontend/src/utils/jobDisplayHelpers.js`:
+  - `formatJobSalary(job)`: Displays the listing's actual `currency` (`BDT ... / mo` for recruiter posts, `GBP ...` / `USD ...` without `/ mo` for Adzuna, appending ` (estimated)` when `salaryIsPredicted` is `true`), handles one-sided bounds (`From ...`, `Up to ...`), and displays `Salary not disclosed` when both `salaryMin` and `salaryMax` are missing.
+  - `formatJobType(jobType)`: Returns `Type not specified` when `jobType` is missing rather than inventing a role type.
+  - `formatJobDeadline(deadline)`: Returns `No closing date` when `deadline` is `null` and `Closes DD Mon YYYY` when a valid closing date exists.
+  - `getProviderMarketLabel(job)` & `getJobEmployerName(job)`: Labels Adzuna listings as `Adzuna • <marketLabel>` (e.g. `Adzuna • United Kingdom (gb)`) and displays `companyName` (`Employer via Adzuna` fallback) without attributing imported jobs to SkillBridge recruiters.
+  - `getSafeExternalApplyUrl(url)`: Permits only valid `http://` or `https://` URLs (`null` otherwise).
+- `frontend/src/pages/HomepagePage.jsx`:
+  - Reuses the `#jobs` card layout to display imported Adzuna listings alongside recruiter posts: renders provider/market badges on `source === 'adzuna'`, accurate currency/missing-salary formatting, missing job-type/deadline/location fallbacks, `Apply on Adzuna` external links (`target="_blank" rel="noopener noreferrer"`) only when `getSafeExternalApplyUrl(job.externalUrl)` is valid (`Apply link unavailable` otherwise), and preserves `View in Workspace` + `/recruiter/jobs` management for recruiter posts.
+- `frontend/tests/jobDisplay.test.mjs`:
+  - Unit tests covering complete, one-sided, predicted, and missing salaries, missing `jobType` and `deadline`, provider/market labels, employer display, and HTTP(S)-only external apply links.
+
+### Known Limitations (Phase 1 & Phase 2)
+- **Homepage Six-Card Limit:** `HomepagePage.jsx` (`#jobs`) renders up to six open job cards (`jobs.slice(0, 6)`) without search, pagination, or market filters; `GET /api/jobs` continues returning the full open list.
+- **External Application Flow & Regional Access:** Live UK (`gb`) import verification confirmed `Apply on Adzuna` opens the matching external Adzuna listing in a new tab, where Adzuna displayed a regional restriction; downstream application completion on the external site remains unverified.
