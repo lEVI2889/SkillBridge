@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ExternalLink,
+  Flag,
   Info,
   LogOut,
   MessageSquare,
@@ -22,6 +23,7 @@ import { api } from '../api/client';
 import { ThreadCard, formatRelativeTime, getCategoryLabel } from '../components/forum/ThreadCard';
 import { ReplyCard } from '../components/forum/ReplyCard';
 import { ThreadFormModal } from '../components/forum/ThreadFormModal';
+import { ReportModal } from '../components/reviews/ReportModal';
 import {
   getCourseCatalogStatus,
   getForumCourseDisplay,
@@ -80,6 +82,7 @@ export default function ForumPage({
   const [replyDraft, setReplyDraft] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
   const [confirmDeleteThread, setConfirmDeleteThread] = useState(false);
+  const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [banner, setBanner] = useState(null);
 
   const sessionEpochRef = useRef(0);
@@ -941,50 +944,66 @@ export default function ForumPage({
                     </div>
                   )}
 
-                {isThreadAuthor && (
-                  <div className="flex flex-wrap items-center gap-2 pt-2">
-                    <button
-                      type="button"
-                      disabled={actionBusy}
-                      onClick={handleOpenEditModal}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface-variant hover:text-light-on-surface"
-                    >
-                      <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Edit Thread</span>
-                    </button>
-
-                    {confirmDeleteThread ? (
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={actionBusy}
-                          onClick={handleDeleteThread}
-                          className="px-3 py-1.5 rounded bg-error text-white font-label text-label-sm"
-                        >
-                          Confirm Delete
-                        </button>
-                        <button
-                          type="button"
-                          disabled={actionBusy}
-                          onClick={() => setConfirmDeleteThread(false)}
-                          className="px-3 py-1.5 rounded border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
+                <div className="flex flex-wrap items-center gap-2 pt-2">
+                  {isThreadAuthor && (
+                    <>
                       <button
                         type="button"
                         disabled={actionBusy}
-                        onClick={() => setConfirmDeleteThread(true)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-error hover:border-error/60"
+                        onClick={handleOpenEditModal}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface-variant hover:text-light-on-surface"
                       >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Delete Thread</span>
+                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Edit Thread</span>
                       </button>
-                    )}
-                  </div>
-                )}
+
+                      {confirmDeleteThread ? (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={actionBusy}
+                            onClick={handleDeleteThread}
+                            className="px-3 py-1.5 rounded bg-error text-white font-label text-label-sm"
+                          >
+                            Confirm Delete
+                          </button>
+                          <button
+                            type="button"
+                            disabled={actionBusy}
+                            onClick={() => setConfirmDeleteThread(false)}
+                            className="px-3 py-1.5 rounded border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={actionBusy}
+                          onClick={() => setConfirmDeleteThread(true)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-error hover:border-error/60"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Delete Thread</span>
+                        </button>
+                      )}
+                    </>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={() => {
+                      if (requireSignedIn('report a forum post')) {
+                        setIsReportModalOpen(true);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface-variant hover:text-coral-accent"
+                  >
+                    <Flag className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Report Thread</span>
+                  </button>
+                </div>
               </header>
 
               {/* Replies Feed */}
@@ -1075,12 +1094,22 @@ export default function ForumPage({
         initialThread={modalMode === 'edit' ? detailThread : null}
         skills={meta.skills}
         courses={meta.courses}
-        metaLoading={metaLoading}
-        metaError={metaError}
         submitting={modalSubmitting}
         error={modalError}
-        onClose={() => !modalSubmitting && setIsThreadModalOpen(false)}
+        onClose={() => setIsThreadModalOpen(false)}
         onSubmit={handleSubmitThreadModal}
+      />
+
+      <ReportModal
+        isOpen={isReportModalOpen}
+        targetType="forum_post"
+        targetId={detailThread?._id || ''}
+        targetTitle={detailThread?.title || ''}
+        auth={auth}
+        onClose={() => setIsReportModalOpen(false)}
+        onSubmitted={() =>
+          setBanner({ type: 'success', text: 'Report submitted for admin moderation review.' })
+        }
       />
     </main>
   );

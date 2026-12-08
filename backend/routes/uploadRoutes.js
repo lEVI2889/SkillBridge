@@ -39,4 +39,11 @@ router.post(
   controller.uploadThumbnail
 );
 
+router.post(
+  '/report-evidence',
+  requireAuth,
+  thumbnailUpload.single('screenshot'),
+  controller.uploadReportEvidence
+);
+
 module.exports = router;

@@ -1,3 +1,4 @@
+import { ReviewSection } from '../../components/reviews/ReviewSection';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
@@ -8,10 +9,11 @@ import {
   PlayCircle,
   RefreshCw,
 } from 'lucide-react';
-import { api } from '../../api/client';
+import { api, getStoredAuth } from '../../api/client';
 import { formatBdtPrice } from '../../utils/courseValidation';
 
-export default function CourseDetailPage() {
+export default function CourseDetailPage({ auth: authProp }) {
+  const auth = authProp || getStoredAuth();
   const { id } = useParams();
   const [loadedCourseState, setLoadedCourseState] = useState({ courseId: '', course: null });
   const [loading, setLoading] = useState(true);
@@ -220,6 +222,24 @@ export default function CourseDetailPage() {
           </aside>
         </div>
       )}
+      {course && (
+  <div className="mt-8 flex flex-col gap-6">
+    <ReviewSection
+      targetType="course"
+      targetId={course._id}
+      targetTitle={course.title}
+      auth={auth}
+    />
+    {course.instructor && (
+      <ReviewSection
+        targetType="instructor"
+        targetId={course.instructor._id || course.instructor}
+        targetTitle={course.instructorName || 'Course Instructor'}
+        auth={auth}
+      />
+    )}
+  </div>
+)}
     </main>
   );
 }
