@@ -10,3 +10,5 @@ SkillBridge is a CSE471 career and community learning platform built with React,
 - **Courses** (`/courses`) — Integration pending.
 
 See `INSTRUCTIONS.md` for the project setup.
+
+## Module 2 Demo
