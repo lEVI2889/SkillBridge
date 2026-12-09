@@ -85,22 +85,21 @@ async function resolveReportTargetSnapshot(targetType, targetId) {
   }
 
   if (targetType === 'forum_post') {
-    // Supports both MongoDB ObjectId threads and Module 1 discussion store IDs
+    // Supports Module 1 discussion JSON store IDs with graceful fallback for synthetic IDs
     try {
-      const discussionStore = require('../modules/discussions/data/discussionStore');
-      if (discussionStore && typeof discussionStore.getThreadById === 'function') {
-        const thread = await discussionStore.getThreadById(cleanId);
-        if (thread) {
-          return {
-            title: thread.title || 'Forum Discussion Thread',
-            subtitle: `Forum (${thread.category || 'general'})`,
-            authorName: thread.authorName || 'Forum Member',
-            source: 'forum',
-          };
-        }
+      const { readDB } = require('../modules/discussions/store/jsonStore');
+      const db = readDB();
+      const thread = (db?.threads || []).find((t) => String(t._id) === cleanId);
+      if (thread) {
+        return {
+          title: thread.title || 'Forum Discussion Thread',
+          subtitle: `Forum (${thread.category || 'general'})`,
+          authorName: thread.authorSnapshot?.name || thread.authorName || 'Forum Member',
+          source: 'forum',
+        };
       }
     } catch {
-      // Fallback if discussionStore signature differs
+      // Fallback if discussion store cannot be read
     }
 
     return {

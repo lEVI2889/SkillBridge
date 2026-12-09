@@ -1094,9 +1094,11 @@ export default function ForumPage({
         initialThread={modalMode === 'edit' ? detailThread : null}
         skills={meta.skills}
         courses={meta.courses}
+        metaLoading={metaLoading}
+        metaError={metaError}
         submitting={modalSubmitting}
         error={modalError}
-        onClose={() => setIsThreadModalOpen(false)}
+        onClose={() => !modalSubmitting && setIsThreadModalOpen(false)}
         onSubmit={handleSubmitThreadModal}
       />
 

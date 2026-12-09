@@ -1,5 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const mongoose = require('mongoose');
 const jwt = require('jsonwebtoken');
 const { MongoMemoryServer } = require('mongodb-memory-server');
@@ -16,6 +19,8 @@ const { getJwtSecret } = require('../middleware/auth');
 let mongoServer;
 let server;
 let baseUrl;
+let tempForumDir;
+let previousForumStorePath;
 
 function signToken(user) {
   return jwt.sign(
@@ -44,6 +49,10 @@ async function apiFetch(path, { method = 'GET', token, body } = {}) {
 }
 
 test.before(async () => {
+  previousForumStorePath = process.env.FORUM_STORE_PATH;
+  tempForumDir = fs.mkdtempSync(path.join(os.tmpdir(), 'skillbridge-revrep-forum-'));
+  process.env.FORUM_STORE_PATH = path.join(tempForumDir, 'forum-store.json');
+
   mongoServer = await MongoMemoryServer.create();
   await mongoose.connect(mongoServer.getUri());
 
@@ -63,6 +72,14 @@ test.after(async () => {
   await mongoose.disconnect();
   if (mongoServer) {
     await mongoServer.stop();
+  }
+  if (previousForumStorePath === undefined) {
+    delete process.env.FORUM_STORE_PATH;
+  } else {
+    process.env.FORUM_STORE_PATH = previousForumStorePath;
+  }
+  if (tempForumDir) {
+    fs.rmSync(tempForumDir, { recursive: true, force: true });
   }
 });
 
@@ -212,6 +229,33 @@ test('Reviews: rate courses/instructors/jobs, enforce single owner reply, and bl
   });
   assert.equal(localJobReview.status, 201);
 
+  // Verify GET /api/reviews/job/:id optionalAuth and stringified ownerId/targetId/isExternal
+  const recruiterListView = await apiFetch(`/api/reviews/job/${localJob._id}`, {
+    token: recruiterToken,
+  });
+  assert.equal(recruiterListView.status, 200);
+  assert.equal(recruiterListView.data.target.targetId, String(localJob._id));
+  assert.equal(recruiterListView.data.target.ownerId, String(recruiter._id));
+  assert.equal(recruiterListView.data.target.isExternal, false);
+  assert.equal(recruiterListView.data.isTargetOwner, true);
+  assert.equal(recruiterListView.data.reviews[0].canReply, true);
+  assert.equal(recruiterListView.data.reviews[0].canEdit, false);
+
+  const reviewerListView = await apiFetch(`/api/reviews/job/${localJob._id}`, {
+    token: learnerBToken,
+  });
+  assert.equal(reviewerListView.status, 200);
+  assert.equal(reviewerListView.data.isTargetOwner, false);
+  assert.equal(reviewerListView.data.reviews[0].canEdit, true);
+  assert.equal(reviewerListView.data.reviews[0].canReply, false);
+
+  const adzunaListView = await apiFetch(`/api/reviews/job/${adzunaJob._id}`);
+  assert.equal(adzunaListView.status, 200);
+  assert.equal(adzunaListView.data.target.targetId, String(adzunaJob._id));
+  assert.equal(adzunaListView.data.target.ownerId, null);
+  assert.equal(adzunaListView.data.target.isExternal, true);
+  assert.equal(adzunaListView.data.isTargetOwner, false);
+
   const localJobReply = await apiFetch(
     `/api/reviews/${localJobReview.data.review._id}/reply`,
     {
@@ -265,6 +309,25 @@ test('Reports: attach Cloudinary screenshot evidence, group by target, and prior
   });
   assert.equal(rForum.status, 201);
 
+  // Report on an actual jsonStore forum thread resolves real title & author snapshot
+  const rRealForum = await apiFetch('/api/reports', {
+    method: 'POST',
+    token: learnerBToken,
+    body: {
+      targetType: 'forum_post',
+      targetId: '660000000000000000001001',
+      category: 'other',
+      description: 'Checking real forum thread snapshot resolution.',
+    },
+  });
+  assert.equal(rRealForum.status, 201);
+  assert.equal(
+    rRealForum.data.report.targetSnapshot.title,
+    'How should we structure Express routes for modular team projects?'
+  );
+  assert.equal(rRealForum.data.report.targetSnapshot.authorName, 'Arif Hasan (Learner)');
+  assert.equal(rRealForum.data.report.targetSnapshot.subtitle, 'Forum (course)');
+
   // Reports 2 & 3 (high severity + volume + Cloudinary screenshot evidence) on the same job
   const rJob1 = await apiFetch('/api/reports', {
     method: 'POST',
@@ -303,7 +366,7 @@ test('Reports: attach Cloudinary screenshot evidence, group by target, and prior
     token: adminToken,
   });
   assert.equal(queue.status, 200);
-  assert.equal(queue.data.groups.length, 2);
+  assert.equal(queue.data.groups.length, 3);
 
   // Fraudulent job with 2 reports + screenshot evidence MUST rank #1 above single spam report
   const topGroup = queue.data.groups[0];

@@ -49,10 +49,13 @@ async function resolveReviewTarget(targetType, targetId) {
   if (targetType === 'job') {
     const job = await JobPost.findById(targetId).lean();
     if (!job) return null;
+    const isExternal = job.source === 'adzuna';
     return {
+      id: String(job._id),
       title: job.title,
-      ownerId: job.source === 'adzuna' ? null : job.recruiter || null,
+      ownerId: isExternal ? null : job.recruiter ? String(job.recruiter) : null,
       ownerName: job.recruiterName || job.companyName || '',
+      isExternal,
       source: job.source || 'recruiter',
     };
   }
