@@ -122,10 +122,44 @@ describe('Module 2: AI CV Analysis, Bangla/English Feedback, Quota & Skill Links
     const cv = await CV.findById(cv1Id).lean();
     await assert.rejects(
       () => analyzeCVWithOpenAI({ cv, language: 'en' }),
-      (err) => err.status === 503
+      (err) => err.status === 503 && err.expose === true
     );
 
+    const missingKeyHttp = await apiJson('/api/cv-analysis/analyze', {
+      method: 'POST',
+      token: learner1Token,
+      body: { language: 'en' },
+    });
+    assert.equal(missingKeyHttp.status, 503);
+    assert.ok(missingKeyHttp.data.message.includes('OPENAI_API_KEY'));
+
     process.env.OPENAI_API_KEY = 'test-key';
+    await assert.rejects(
+      () =>
+        analyzeCVWithOpenAI(
+          { cv, language: 'en' },
+          {
+            httpPost: async () => {
+              const e = new Error('Request failed with status code 429');
+              e.response = {
+                status: 429,
+                data: {
+                  error: {
+                    code: 'credit_balance_exhausted',
+                    type: 'insufficient_quota',
+                    message: 'You have no credits remaining.',
+                  },
+                },
+              };
+              throw e;
+            },
+          }
+        ),
+      (err) =>
+        err.status === 502 &&
+        err.expose === true &&
+        /credits|billing/i.test(err.message)
+    );
     const mockHttpPost = async (_url, body) => {
       assert.ok(body.messages[0].content.includes('Bangla'));
       return {

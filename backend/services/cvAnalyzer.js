@@ -15,8 +15,15 @@ const axios = require('axios');
 const Skill = require('../models/Skill');
 const { normalizeSkillSlug } = require('../models/Skill');
 
-const OPENAI_CHAT_URL = 'https://api.openai.com/v1/chat/completions';
+const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1';
 const DEFAULT_MODEL = 'gpt-4o-mini';
+
+function getOpenAIChatUrl() {
+  const base = (process.env.OPENAI_BASE_URL || DEFAULT_OPENAI_BASE_URL)
+    .trim()
+    .replace(/\/+$/, '');
+  return `${base}/chat/completions`;
+}
 
 /**
  * Clamp a numeric score safely between 0 and 100.
@@ -71,6 +78,7 @@ async function analyzeCVWithOpenAI(
       'OpenAI API key is not configured. Add OPENAI_API_KEY to backend/.env to run AI CV analysis.'
     );
     err.status = 503;
+    err.expose = true;
     throw err;
   }
 
@@ -144,7 +152,7 @@ async function analyzeCVWithOpenAI(
   let response;
   try {
     response = await httpPost(
-      OPENAI_CHAT_URL,
+      getOpenAIChatUrl(),
       {
         model,
         temperature: 0.3,
@@ -164,10 +172,33 @@ async function analyzeCVWithOpenAI(
     );
   } catch (apiError) {
     const status = apiError.response?.status;
-    const providerMessage =
+    const code =
+      apiError.response?.data?.error?.code || apiError.response?.data?.error?.type || '';
+    const rawMsg =
       apiError.response?.data?.error?.message || apiError.message || 'OpenAI request failed.';
-    const err = new Error(`OpenAI API error: ${providerMessage}`);
-    err.status = status === 401 || status === 429 ? 502 : 502;
+
+    let message;
+    if (status === 401) {
+      message =
+        'OpenAI rejected the API key (401 Unauthorized). Check OPENAI_API_KEY in backend/.env.';
+    } else if (
+      status === 429 &&
+      (code === 'insufficient_quota' ||
+        code === 'credit_balance_exhausted' ||
+        /quota|credit|billing/i.test(rawMsg))
+    ) {
+      message =
+        'OpenAI API has no remaining credits (429). Add billing credits at https://platform.openai.com/settings/organization/billing/ or use a funded OPENAI_API_KEY in backend/.env.';
+    } else if (status === 429) {
+      message = 'OpenAI rate limit reached (429). Please wait a moment and try again.';
+    } else {
+      const safeMsg = String(rawMsg).replace(/sk-[A-Za-z0-9_-]+/g, '[redacted]');
+      message = `OpenAI API error: ${safeMsg}`;
+    }
+
+    const err = new Error(message);
+    err.status = 502;
+    err.expose = true;
     throw err;
   }
 
@@ -175,6 +206,7 @@ async function analyzeCVWithOpenAI(
   if (!rawContent) {
     const err = new Error('OpenAI returned an empty analysis response.');
     err.status = 502;
+    err.expose = true;
     throw err;
   }
 
@@ -184,6 +216,7 @@ async function analyzeCVWithOpenAI(
   } catch {
     const err = new Error('OpenAI returned malformed JSON feedback.');
     err.status = 502;
+    err.expose = true;
     throw err;
   }
 
