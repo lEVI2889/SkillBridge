@@ -190,9 +190,75 @@ async function uploadThumbnail(req, res, next) {
 module.exports = {
   thumbnailSignature,
   uploadThumbnail,
+  uploadReportEvidence,
   detectImageFormatFromBuffer,
   getInstructorThumbnailFolder,
   ALLOWED_IMAGE_MIME_TYPES,
   ALLOWED_IMAGE_FORMATS,
   MAX_THUMBNAIL_SIZE_BYTES,
 };
+
+
+function getReportEvidenceFolder(userId) {
+  return `skillbridge/report-evidence/${userId}`;
+}
+
+async function uploadReportEvidence(req, res, next) {
+  try {
+    if (!req.file || !req.file.buffer) {
+      return res.status(400).json({ message: 'Evidence screenshot image file is required.' });
+    }
+
+    if (req.file.size <= 0 || req.file.buffer.length > MAX_THUMBNAIL_SIZE_BYTES) {
+      return res.status(400).json({
+        message: `Screenshot file size must be between 1 byte and ${MAX_THUMBNAIL_SIZE_BYTES} bytes.`,
+      });
+    }
+
+    const detectedFormat = detectImageFormatFromBuffer(req.file.buffer);
+    if (!detectedFormat) {
+      return res.status(400).json({
+        message: 'Invalid image content. Only genuine JPEG, PNG, and WebP screenshots are allowed.',
+      });
+    }
+
+    const { cloudName, apiKey, apiSecret } = getCloudinaryCredentials();
+    if (!cloudName || !apiKey || !apiSecret) {
+      return res.status(503).json({ message: 'Cloudinary uploads are not configured.' });
+    }
+
+    configureCloudinary();
+
+    const folder = getReportEvidenceFolder(req.user.id);
+    const result = await new Promise((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        {
+          folder,
+          resource_type: 'image',
+          allowed_formats: ALLOWED_IMAGE_FORMATS,
+          use_filename: false,
+          unique_filename: true,
+        },
+        (error, uploaded) => {
+          if (error) return reject(error);
+          return resolve(uploaded);
+        }
+      );
+      stream.end(req.file.buffer);
+    });
+
+    if (!result || !result.secure_url) {
+      return res.status(502).json({ message: 'Cloudinary upload failed to return a secure URL.' });
+    }
+
+    return res.status(201).json({
+      url: result.secure_url,
+      publicId: result.public_id || '',
+      format: result.format || detectedFormat,
+      bytes: Number.isFinite(result.bytes) ? result.bytes : req.file.buffer.length,
+      folder,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}

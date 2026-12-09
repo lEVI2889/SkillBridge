@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, ArrowRight, ExternalLink, RefreshCw } from 'lucide-react';
+import { AlertCircle, ArrowRight, ExternalLink, MessageSquare, RefreshCw } from 'lucide-react';
+import { ReviewSection } from '../components/reviews/ReviewSection';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { HOMEPAGE_TRACKS, PREVIEW_THREADS } from '../data/previewContent';
@@ -13,11 +14,12 @@ import {
   getSafeExternalApplyUrl,
 } from '../utils/jobDisplayHelpers';
 
-export default function HomepagePage({ onOpenRoleModal, onJumpToSection }) {
+export default function HomepagePage({ auth, onOpenRoleModal, onJumpToSection }) {
   const navigate = useNavigate();
   const [jobs, setJobs] = useState([]);
   const [jobsLoading, setJobsLoading] = useState(true);
   const [jobsError, setJobsError] = useState('');
+  const [selectedReviewJob, setSelectedReviewJob] = useState(null);
 
   const loadOpenJobs = useCallback(async () => {
     setJobsLoading(true);
@@ -362,10 +364,22 @@ export default function HomepagePage({ onOpenRoleModal, onJumpToSection }) {
                       )}
                     </div>
 
-                    <footer className="pt-4 border-t border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-3">
-                      <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                        {formatJobDeadline(job.deadline)}
-                      </span>
+                    <footer className="pt-4 border-t border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                      {formatJobDeadline(job.deadline)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedReviewJob((prev) => (prev?._id === job._id ? null : job))
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface-variant hover:text-coral-accent"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{selectedReviewJob?._id === job._id ? 'Hide Reviews' : 'Reviews & Report'}</span>
+                    </button>
+                  </div>
                       {isAdzuna ? (
                         applyUrl ? (
                           <a
@@ -392,13 +406,24 @@ export default function HomepagePage({ onOpenRoleModal, onJumpToSection }) {
                         </button>
                       )}
                     </footer>
-                  </article>
-                );
-              })}
-            </div>
-          )}
+              </article>
+            );
+          })}
         </div>
-      </section>
+      )}
+
+      {selectedReviewJob && (
+        <div className="mt-4">
+          <ReviewSection
+            targetType="job"
+            targetId={selectedReviewJob._id}
+            targetTitle={selectedReviewJob.title}
+            auth={auth}
+          />
+        </div>
+      )}
+    </div>
+  </section>
 
       {/* Section 3: Community Discussions (Preview — integration pending) */}
       <section

@@ -111,6 +111,14 @@ export function HomepageNavbar({
           >
             Forum
           </Link>
+          {authUser?.role === 'admin' && (
+            <Link
+              to="/admin/reports"
+              className="font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
+            >
+              Reports
+            </Link>
+          )}
         </nav>
 
         <div className="flex items-center gap-3">
@@ -261,6 +269,15 @@ export function HomepageNavbar({
             >
               Forum
             </Link>
+            {authUser?.role === 'admin' && (
+              <Link
+                to="/admin/reports"
+                onClick={() => setMobileMenuOpen(false)}
+                className="py-1 font-label text-label-lg text-coral-accent"
+              >
+                Reports
+              </Link>
+            )}
             <button
               type="button"
               onClick={onToggleMotion}
@@ -334,12 +351,20 @@ function getWorkspaceTabs(authUser) {
       }
     );
   } else if (authUser?.role === 'admin') {
-    tabs.push({
-      to: '/admin/courses/approvals',
-      label: 'Approvals',
-      mobileLabel: 'Approvals',
-      status: 'live',
-    });
+    tabs.push(
+      {
+        to: '/admin/courses/approvals',
+        label: 'Approvals',
+        mobileLabel: 'Approvals',
+        status: 'live',
+      },
+      {
+        to: '/admin/reports',
+        label: 'Reports',
+        mobileLabel: 'Reports',
+        status: 'live',
+      }
+    );
   } else if (authUser?.role === 'learner') {
     tabs.push(
       {
@@ -383,6 +408,9 @@ function isTabActive(pathname, tabTo) {
   }
   if (tabTo === '/admin/courses/approvals') {
     return pathname.startsWith('/admin/courses');
+  }
+  if (tabTo === '/admin/reports') {
+    return pathname === '/admin/reports' || pathname.startsWith('/admin/reports/');
   }
   return pathname === tabTo;
 }

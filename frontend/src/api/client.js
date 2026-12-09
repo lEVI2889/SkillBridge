@@ -274,4 +274,53 @@ export const api = {
     request(`/api/coupons/${id}`, { ...opts, method: 'PUT', body: payload }),
   deleteCoupon: (id, opts = {}) =>
     request(`/api/coupons/${id}`, { ...opts, method: 'DELETE' }),
+
+
+
+
+// Reviews & Owner Single-Reply (/api/reviews)
+  listReviews: (targetType, targetId, opts = {}) =>
+    request(`/api/reviews/${encodeURIComponent(targetType)}/${encodeURIComponent(targetId)}`, opts),
+  createReview: (targetType, targetId, payload, opts = {}) =>
+    request(`/api/reviews/${encodeURIComponent(targetType)}/${encodeURIComponent(targetId)}`, {
+      ...opts,
+      method: 'POST',
+      body: payload,
+    }),
+  updateReview: (reviewId, payload, opts = {}) =>
+    request(`/api/reviews/${encodeURIComponent(reviewId)}`, {
+      ...opts,
+      method: 'PATCH',
+      body: payload,
+    }),
+  deleteReview: (reviewId, opts = {}) =>
+    request(`/api/reviews/${encodeURIComponent(reviewId)}`, {
+      ...opts,
+      method: 'DELETE',
+    }),
+  replyToReview: (reviewId, body, opts = {}) =>
+    request(`/api/reviews/${encodeURIComponent(reviewId)}/reply`, {
+      ...opts,
+      method: 'POST',
+      body: { body },
+    }),
+
+  // Moderation Reports & Cloudinary Screenshot Evidence (/api/reports, /api/uploads/report-evidence)
+  uploadReportEvidence: (formData, opts = {}) =>
+    uploadWithProgress('/api/uploads/report-evidence', formData, opts),
+  createReport: (payload, opts = {}) =>
+    request('/api/reports', { ...opts, method: 'POST', body: payload }),
+  getMyReports: (opts = {}) => request('/api/reports/mine', opts),
+  getGroupedAdminReports: ({ status = 'active', targetType = '' } = {}, opts = {}) => {
+    const qs = new URLSearchParams();
+    if (status) qs.set('status', status);
+    if (targetType) qs.set('targetType', targetType);
+    const query = qs.toString();
+    return request(`/api/reports/admin/grouped${query ? `?${query}` : ''}`, opts);
+  },
+  resolveGroupedReports: (targetType, targetId, payload, opts = {}) =>
+    request(
+      `/api/reports/admin/${encodeURIComponent(targetType)}/${encodeURIComponent(targetId)}`,
+      { ...opts, method: 'PATCH', body: payload }
+    ),
 };

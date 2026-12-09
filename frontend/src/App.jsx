@@ -13,6 +13,7 @@ import InstructorCourseEditorPage from './pages/courses/InstructorCourseEditorPa
 import InstructorTracksPage from './pages/courses/InstructorTracksPage';
 import InstructorCouponsPage from './pages/courses/InstructorCouponsPage';
 import AdminApprovalsPage from './pages/courses/AdminApprovalsPage';
+import AdminReportsPage from './pages/admin/AdminReportsPage';
 import CoursesCatalogPage from './pages/courses/CoursesCatalogPage';
 import CareerTracksPage from './pages/courses/CareerTracksPage';
 import CourseDetailPage from './pages/courses/CourseDetailPage';
@@ -128,6 +129,7 @@ function AppShell() {
           path="/"
           element={
             <HomepagePage
+              auth={auth}
               onOpenRoleModal={() => setIsRoleModalOpen(true)}
               onJumpToSection={handleJumpToSection}
             />
@@ -157,7 +159,7 @@ function AppShell() {
         />
         <Route path="/courses" element={<CoursesCatalogPage auth={auth} />} />
         <Route path="/tracks" element={<CareerTracksPage auth={auth} />} />
-        <Route path="/courses/:id" element={<CourseDetailPage />} />
+        <Route path="/courses/:id" element={<CourseDetailPage auth={auth} />} />
         <Route
           path="/courses/:id/learn"
           element={
@@ -269,6 +271,7 @@ function AppShell() {
             />
           }
         />
+        <Route path="/admin/reports" element={<AdminReportsPage auth={auth} />} />
         <Route
           path="/forum"
           element={
