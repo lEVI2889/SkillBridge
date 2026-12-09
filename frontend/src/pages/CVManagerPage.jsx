@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { LogOut, ShieldAlert } from 'lucide-react';
+import { FileText, LogOut, ShieldAlert, Sparkles } from 'lucide-react';
 import { api } from '../api/client';
 import CVUpload from '../components/cv/CVUpload';
 import CVList from '../components/cv/CVList';
 import CVDetail from '../components/cv/CVDetail';
+import CVAnalysisPanel from '../components/cv/CVAnalysisPanel';
 
 export default function CVManagerPage({
   auth,
@@ -11,6 +12,7 @@ export default function CVManagerPage({
   onSelectPersona,
   onSignOut,
 }) {
+  const [activeTab, setActiveTab] = useState('manage');
   const [cvs, setCvs] = useState([]);
   const [selectedCV, setSelectedCV] = useState(null);
   const [loadingList, setLoadingList] = useState(false);
@@ -346,29 +348,76 @@ export default function CVManagerPage({
           </div>
         </div>
       ) : (
-        <div key={sessionKey} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <section className="lg:col-span-7 flex flex-col gap-6" aria-label="CV upload and versions">
-            <CVUpload onUploadSuccess={(created) => handleGuardedRefresh(created?._id, sessionKey)} />
-            <CVList
-              cvs={cvs}
-              selectedId={selectedCV?._id}
-              loading={loadingList}
-              onSelectCV={(id) => handleGuardedSelectCV(id, sessionKey)}
-              onRefresh={(preferredId) => handleGuardedRefresh(preferredId, sessionKey)}
-              onNotify={(type, text) => handleGuardedNotify(type, text, sessionKey)}
-            />
-          </section>
+        <div key={sessionKey} className="flex flex-col gap-6">
+          {/* Module 1 / Module 2 Workspace Tabs */}
+          <div
+            role="tablist"
+            aria-label="CV workspace sections"
+            className="flex flex-wrap items-center gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-3"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'manage'}
+              onClick={() => setActiveTab('manage')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded font-label text-label-lg transition-colors ${
+                activeTab === 'manage'
+                  ? 'bg-light-secondary text-light-on-secondary'
+                  : 'bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface'
+              }`}
+            >
+              <FileText className="w-4 h-4" aria-hidden="true" />
+              <span>CV &amp; Skills (Module 1)</span>
+            </button>
 
-          <div className="lg:col-span-5">
-            <CVDetail
-              cv={selectedCV}
-              loading={loadingDetail}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'analyze'}
+              onClick={() => setActiveTab('analyze')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded font-label text-label-lg transition-colors ${
+                activeTab === 'analyze'
+                  ? 'bg-light-secondary text-light-on-secondary'
+                  : 'bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface'
+              }`}
+            >
+              <Sparkles className="w-4 h-4" aria-hidden="true" />
+              <span>AI CV Analyzer (Module 2)</span>
+            </button>
+          </div>
+
+          {activeTab === 'manage' ? (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <section className="lg:col-span-7 flex flex-col gap-6" aria-label="CV upload and versions">
+                <CVUpload onUploadSuccess={(created) => handleGuardedRefresh(created?._id, sessionKey)} />
+                <CVList
+                  cvs={cvs}
+                  selectedId={selectedCV?._id}
+                  loading={loadingList}
+                  onSelectCV={(id) => handleGuardedSelectCV(id, sessionKey)}
+                  onRefresh={(preferredId) => handleGuardedRefresh(preferredId, sessionKey)}
+                  onNotify={(type, text) => handleGuardedNotify(type, text, sessionKey)}
+                />
+              </section>
+
+              <div className="lg:col-span-5">
+                <CVDetail
+                  cv={selectedCV}
+                  loading={loadingDetail}
+                  sessionKey={sessionKey}
+                  onCVUpdated={handleCVUpdated}
+                  onSetActive={handleSetActiveFromDetail}
+                  onNotify={(type, text) => handleGuardedNotify(type, text, sessionKey)}
+                />
+              </div>
+            </div>
+          ) : (
+            <CVAnalysisPanel
+              activeCV={activeCV}
               sessionKey={sessionKey}
-              onCVUpdated={handleCVUpdated}
-              onSetActive={handleSetActiveFromDetail}
               onNotify={(type, text) => handleGuardedNotify(type, text, sessionKey)}
             />
-          </div>
+          )}
         </div>
       )}
     </main>

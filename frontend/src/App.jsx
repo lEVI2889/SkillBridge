@@ -6,6 +6,7 @@ import { RoleSwitcherModal } from './components/RoleSwitcherModal';
 import HomepagePage from './pages/HomepagePage';
 import RecruiterJobsPage from './pages/RecruiterJobsPage';
 import CVManagerPage from './pages/CVManagerPage';
+import SkillDetailPage from './pages/SkillDetailPage';
 import ForumPage from './pages/ForumPage';
 import InstructorCoursesPage from './pages/courses/InstructorCoursesPage';
 import InstructorCourseEditorPage from './pages/courses/InstructorCourseEditorPage';
@@ -292,6 +293,7 @@ function AppShell() {
             />
           }
         />
+        <Route path="/skills/:slug" element={<SkillDetailPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
 

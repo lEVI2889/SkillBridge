@@ -330,3 +330,24 @@ npm --prefix backend run import:adzuna -- --country=gb --what="software engineer
 ### Known Limitations (Phase 1 & Phase 2)
 - **Homepage Six-Card Limit:** `HomepagePage.jsx` (`#jobs`) renders up to six open job cards (`jobs.slice(0, 6)`) without search, pagination, or market filters; `GET /api/jobs` continues returning the full open list.
 - **External Application Flow & Regional Access:** Live UK (`gb`) import verification confirmed `Apply on Adzuna` opens the matching external Adzuna listing in a new tab, where Adzuna displayed a regional restriction; downstream application completion on the external site remains unverified.
+
+---
+
+## 16. Module 2 Member 1 Addition — AI CV Analysis & Scoring via OpenAI (`feature/m2-cv-ai-analysis`)
+
+### Backend Files Created / Modified
+- `backend/models/CVAnalysis.js`: Stores scan history in `cvanalyses` collection (`userId`, `cvId`, `cvName`, `cvVersion`, `targetRole`, `language: 'en'|'bn'`, `overallScore`, 5-part `breakdown` (`formatting`, `clarity`, `impact`, `skills`, `atsFriendliness`), `summary`, line-by-line `suggestions[]`, `suggestedSkills[]` linked by `slug`/`skillId`, `planAtScan`, `modelUsed`).
+- `backend/services/cvAnalyzer.js`: Calls OpenAI Chat Completions (`OPENAI_API_KEY`, default model `gpt-4o-mini`) with `response_format: { type: 'json_object' }`, requesting English or Bangla feedback, line-by-line suggestions with numbered CV lines, and skill suggestions matched to `backend/models/Skill.js` via `normalizeSkillSlug()`.
+- `backend/controllers/cvAnalysisController.js` & `backend/routes/cvAnalysisRoutes.js`: Protected with `requireAuth` + `requireRole('learner')` under `/api/cv-analysis`:
+  - `GET /api/cv-analysis/quota` — Checks `User.subscriptionStatus` / `Subscription` for Premium unlimited access vs. Free monthly limit (`FREE_MONTHLY_CV_SCANS=3`).
+  - `POST /api/cv-analysis/analyze` — Analyzes active (or specified owned) CV in `'en'` or `'bn'`; enforces Free scan cap (`403 SCAN_LIMIT_REACHED`) and returns top 3 basic suggestions on Free vs. full suggestions + `suggestedRewrite` on Premium.
+  - `GET /api/cv-analysis/history` & `GET /api/cv-analysis/:analysisId` — Score history across CV versions and full report lookup (ownership checked).
+- `backend/routes/skillRoutes.js`: Added public `GET /api/skills/:slug` returning skill metadata plus matching open jobs and approved courses.
+- `backend/app.js` & `backend/.env.example`: Mounted `/api/cv-analysis` and documented `OPENAI_API_KEY`, `OPENAI_MODEL`, and `FREE_MONTHLY_CV_SCANS`.
+
+### Frontend Files Created / Modified
+- `frontend/src/api/client.js`: Added `getSkillBySlug`, `getCVAnalysisQuota`, `analyzeCV`, `getCVAnalysisHistory`, and `getCVAnalysisById`.
+- `frontend/src/components/cv/CVAnalysisPanel.jsx`: Learner AI CV Analyzer panel with English/বাংলা toggle, Free vs. Premium quota badge, `/payments` upgrade CTA, score breakdown bars, clickable suggested skill cards linking to `/skills/:slug`, line-by-line suggestions (with Premium rewrite unlock notice), and multi-version score history.
+- `frontend/src/pages/CVManagerPage.jsx`: Added `CV & Skills (Module 1)` and `AI CV Analyzer (Module 2)` workspace tabs.
+- `frontend/src/pages/SkillDetailPage.jsx` & `frontend/src/App.jsx`: Added `/skills/:slug` route for suggested skill links.
+- `frontend/tests/cvAnalysisClient.test.mjs` & `backend/tests/cvAnalysis.test.js`: Added mocked OpenAI integration and client tests.

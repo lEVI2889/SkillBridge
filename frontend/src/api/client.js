@@ -137,6 +137,8 @@ export const api = {
   getDevPersonas: () => request('/api/auth/dev-personas'),
   devLogin: (personaId) => request('/api/auth/dev-login', { method: 'POST', body: { personaId } }),
   getSkills: (q = '') => request(`/api/skills${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  getSkillBySlug: (slug, opts = {}) =>
+    request(`/api/skills/${encodeURIComponent(slug)}`, opts),
   getPublicJobs: (status = 'open') =>
     request(`/api/jobs${status ? `?status=${encodeURIComponent(status)}` : ''}`),
   getMyJobs: () => request('/api/jobs/mine'),
@@ -168,6 +170,14 @@ export const api = {
     request(`/api/cv/${id}/skills/${skillId}`, { ...opts, method: 'DELETE' }),
   getCVFileBlob: (id, download = false, opts = {}) =>
     fetchBlob(`/api/cv/${id}/file${download ? '?download=1' : ''}`, opts),
+
+  // AI CV Analysis — Module 2 (/api/cv-analysis)
+  getCVAnalysisQuota: (opts = {}) => request('/api/cv-analysis/quota', opts),
+  analyzeCV: (payload, opts = {}) =>
+    request('/api/cv-analysis/analyze', { ...opts, method: 'POST', body: payload }),
+  getCVAnalysisHistory: (opts = {}) => request('/api/cv-analysis/history', opts),
+  getCVAnalysisById: (analysisId, opts = {}) =>
+    request(`/api/cv-analysis/${analysisId}`, opts),
 
   // Discussions / Community Forum
   getDiscussionMeta: (opts = {}) => request('/api/discussions/meta', opts),

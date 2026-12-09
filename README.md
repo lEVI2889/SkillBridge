@@ -12,3 +12,6 @@ SkillBridge is a CSE471 career and community learning platform built with React,
 See `INSTRUCTIONS.md` for the project setup.
 
 ## Module 2 Demo
+
+- **AI CV Analyzer** (`/cv` → **AI CV Analyzer** tab) — OpenAI CV scoring (English & Bangla), breakdown, line-by-line suggestions, score history across versions, suggested skill links (`/skills/:slug`), and Free vs. Premium limits.
+- **Adzuna Job Import** (`/` `#jobs`) — Imported Adzuna listings alongside recruiter posts.
