@@ -2,6 +2,12 @@ const mongoose = require('mongoose');
 const JobPost = require('../models/JobPost');
 const { JOB_TYPES } = require('../models/JobPost');
 const Skill = require('../models/Skill');
+const SavedJob = require('../models/SavedJob');
+const {
+  resolveLearnerSkills,
+  computeJobMatch,
+  isRemoteJob,
+} = require('../services/jobMatcher');
 
 const SKILL_POPULATE_FIELDS = '_id name slug category';
 
@@ -173,6 +179,63 @@ function assertOwnership(job, userId) {
   return job.source !== 'adzuna' && Boolean(job.recruiter) && String(job.recruiter) === String(userId);
 }
 
+function buildLearnerSkillSummary(profile) {
+  return {
+    activeCvName: profile.activeCvName,
+    cvSkillCount: profile.cvSkillCount,
+    rawCvSkillCount: profile.rawCvSkillCount,
+    verifiedSkillCount: profile.verifiedSkillCount,
+    totalMappedSkillCount: profile.totalMappedSkillCount,
+  };
+}
+
+function matchesKeyword(job, needle) {
+  const fields = [
+    job.title,
+    job.description,
+    job.companyName,
+    job.recruiterName,
+    job.location,
+    ...(job.requiredSkills || []).map((s) => s?.name),
+    ...(job.niceToHaveSkills || []).map((s) => s?.name),
+  ];
+  return fields.some((value) => String(value || '').toLowerCase().includes(needle));
+}
+
+function matchesSalaryRange(job, minSalary, maxSalary) {
+  if (minSalary === null && maxSalary === null) return true;
+  const jobMin = parseStrictNonNegativeNumber(job.salaryMin);
+  const jobMax = parseStrictNonNegativeNumber(job.salaryMax);
+  if (jobMin === null && jobMax === null) return false;
+  const effectiveMin = jobMin !== null ? jobMin : jobMax;
+  const effectiveMax = jobMax !== null ? jobMax : jobMin;
+  if (minSalary !== null && effectiveMax < minSalary) return false;
+  if (maxSalary !== null && effectiveMin > maxSalary) return false;
+  return true;
+}
+
+function sortJobsList(jobs, sortBy, isLearner) {
+  const sorted = [...jobs];
+  if (sortBy === 'match' && isLearner) {
+    sorted.sort((a, b) => {
+      const diff = (b.match?.percentage ?? 0) - (a.match?.percentage ?? 0);
+      if (diff !== 0) return diff;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+    return sorted;
+  }
+  if (sortBy === 'salary') {
+    sorted.sort((a, b) => {
+      const bSal = parseStrictNonNegativeNumber(b.salaryMax) ?? parseStrictNonNegativeNumber(b.salaryMin) ?? -1;
+      const aSal = parseStrictNonNegativeNumber(a.salaryMax) ?? parseStrictNonNegativeNumber(a.salaryMin) ?? -1;
+      if (bSal !== aSal) return bSal - aSal;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+    return sorted;
+  }
+  return sorted;
+}
+
 async function listPublicJobs(req, res, next) {
   try {
     const requestedStatus = req.query.status === 'closed' ? 'closed' : 'open';
@@ -197,15 +260,89 @@ async function listPublicJobs(req, res, next) {
             ],
           };
 
-    const jobs = await JobPost.find(filter)
+    const isLearner = req.user?.role === 'learner' && isValidObjectId(req.user?.id);
+    const jobsPromise = JobPost.find(filter)
       .populate('requiredSkills', SKILL_POPULATE_FIELDS)
       .populate('niceToHaveSkills', SKILL_POPULATE_FIELDS)
       .sort({ createdAt: -1 })
       .lean();
 
-    res.json({ jobs });
+    const [rawJobs, learnerProfile, savedDocs] = await Promise.all([
+      jobsPromise,
+      isLearner ? resolveLearnerSkills(req.user.id) : Promise.resolve(null),
+      isLearner
+        ? SavedJob.find({ learner: req.user.id }).select('job').lean()
+        : Promise.resolve([]),
+    ]);
+
+    const savedIdSet = new Set(savedDocs.map((doc) => String(doc.job)));
+
+    let jobs = rawJobs.map((job) => {
+      if (!isLearner) return job;
+      return {
+        ...job,
+        match: computeJobMatch(job, learnerProfile),
+        isSaved: savedIdSet.has(String(job._id)),
+      };
+    });
+
+    const keyword = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+    const locationFilter =
+      typeof req.query.location === 'string' ? req.query.location.trim().toLowerCase() : '';
+    const workMode =
+      typeof req.query.workMode === 'string' ? req.query.workMode.trim().toLowerCase() : '';
+    const jobTypeFilter =
+      typeof req.query.jobType === 'string' ? req.query.jobType.trim() : '';
+    const minSalary = parseStrictNonNegativeNumber(req.query.minSalary);
+    const maxSalary = parseStrictNonNegativeNumber(req.query.maxSalary);
+    const minMatchRaw = parseStrictNonNegativeNumber(req.query.minMatch);
+    const minMatch =
+      minMatchRaw !== null ? Math.max(0, Math.min(100, minMatchRaw)) : null;
+    const savedOnly = String(req.query.savedOnly || '') === 'true';
+
+    if (savedOnly && !isLearner) {
+      jobs = [];
+    } else {
+      jobs = jobs.filter((job) => {
+        if (savedOnly && !job.isSaved) return false;
+        if (keyword && !matchesKeyword(job, keyword)) return false;
+        if (locationFilter && !String(job.location || '').toLowerCase().includes(locationFilter)) {
+          return false;
+        }
+        if (workMode === 'remote' && !isRemoteJob(job)) return false;
+        if (workMode === 'onsite' && isRemoteJob(job)) return false;
+        if (jobTypeFilter && JOB_TYPES.includes(jobTypeFilter) && job.jobType !== jobTypeFilter) {
+          return false;
+        }
+        if (!matchesSalaryRange(job, minSalary, maxSalary)) return false;
+        if (isLearner && minMatch !== null && minMatch > 0 && (job.match?.percentage ?? 0) < minMatch) {
+          return false;
+        }
+        return true;
+      });
+    }
+
+    const requestedSort =
+      typeof req.query.sort === 'string' ? req.query.sort.trim().toLowerCase() : '';
+    const effectiveSort = ['match', 'newest', 'salary'].includes(requestedSort)
+      ? requestedSort
+      : isLearner
+        ? 'match'
+        : 'newest';
+
+    jobs = sortJobsList(jobs, effectiveSort, isLearner);
+
+    if (!isLearner) {
+      return res.json({ jobs });
+    }
+
+    return res.json({
+      jobs,
+      learnerSkillSummary: buildLearnerSkillSummary(learnerProfile),
+      savedCount: savedIdSet.size,
+    });
   } catch (err) {
-    next(err);
+    return next(err);
   }
 }
 
@@ -238,9 +375,97 @@ async function getJobById(req, res, next) {
       return res.status(404).json({ message: 'Job post not found.' });
     }
 
-    res.json({ job });
+    if (req.user?.role === 'learner' && isValidObjectId(req.user?.id)) {
+      const [learnerProfile, savedDoc] = await Promise.all([
+        resolveLearnerSkills(req.user.id),
+        SavedJob.exists({ learner: req.user.id, job: job._id }),
+      ]);
+      return res.json({
+        job: {
+          ...job,
+          match: computeJobMatch(job, learnerProfile),
+          isSaved: Boolean(savedDoc),
+        },
+      });
+    }
+
+    return res.json({ job });
   } catch (err) {
-    next(err);
+    return next(err);
+  }
+}
+
+async function listSavedJobs(req, res, next) {
+  try {
+    const [savedDocs, learnerProfile] = await Promise.all([
+      SavedJob.find({ learner: req.user.id }).sort({ createdAt: -1 }).lean(),
+      resolveLearnerSkills(req.user.id),
+    ]);
+
+    const jobIds = savedDocs.map((doc) => doc.job);
+    const jobDocs = jobIds.length
+      ? await JobPost.find({ _id: { $in: jobIds } })
+          .populate('requiredSkills', SKILL_POPULATE_FIELDS)
+          .populate('niceToHaveSkills', SKILL_POPULATE_FIELDS)
+          .lean()
+      : [];
+
+    const jobById = new Map(jobDocs.map((job) => [String(job._id), job]));
+    const jobs = [];
+    for (const saved of savedDocs) {
+      const job = jobById.get(String(saved.job));
+      if (!job) continue;
+      jobs.push({
+        ...job,
+        match: computeJobMatch(job, learnerProfile),
+        isSaved: true,
+        savedAt: saved.createdAt,
+      });
+    }
+
+    return res.json({
+      jobs,
+      learnerSkillSummary: buildLearnerSkillSummary(learnerProfile),
+      savedCount: jobs.length,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function saveJob(req, res, next) {
+  try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid job post ID.' });
+    }
+
+    const exists = await JobPost.exists({ _id: req.params.id });
+    if (!exists) {
+      return res.status(404).json({ message: 'Job post not found.' });
+    }
+
+    await SavedJob.findOneAndUpdate(
+      { learner: req.user.id, job: req.params.id },
+      { $setOnInsert: { learner: req.user.id, job: req.params.id } },
+      { upsert: true, new: true }
+    );
+
+    return res.json({ saved: true, jobId: String(req.params.id) });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function unsaveJob(req, res, next) {
+  try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid job post ID.' });
+    }
+
+    await SavedJob.deleteOne({ learner: req.user.id, job: req.params.id });
+    return res.json({ saved: false, jobId: String(req.params.id) });
+  } catch (err) {
+    return next(err);
   }
 }
 
@@ -410,6 +635,7 @@ async function deleteJob(req, res, next) {
     }
 
     await job.deleteOne();
+    await SavedJob.deleteMany({ job: job._id });
     res.json({ message: 'Job post deleted.', id: String(job._id) });
   } catch (err) {
     next(err);
@@ -420,6 +646,9 @@ module.exports = {
   listPublicJobs,
   listMyJobs,
   getJobById,
+  listSavedJobs,
+  saveJob,
+  unsaveJob,
   createJob,
   updateJob,
   closeJob,

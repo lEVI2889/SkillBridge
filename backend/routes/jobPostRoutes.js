@@ -1,9 +1,12 @@
 const express = require('express');
-const { requireAuth, requireRole } = require('../middleware/auth');
+const { requireAuth, optionalAuth, requireRole } = require('../middleware/auth');
 const {
   listPublicJobs,
   listMyJobs,
   getJobById,
+  listSavedJobs,
+  saveJob,
+  unsaveJob,
   createJob,
   updateJob,
   closeJob,
@@ -21,8 +24,13 @@ router.patch('/:id/close', requireAuth, requireRole('recruiter'), closeJob);
 router.patch('/:id/reopen', requireAuth, requireRole('recruiter'), reopenJob);
 router.delete('/:id', requireAuth, requireRole('recruiter'), deleteJob);
 
+// Learner saved-job routes (declared before /:id)
+router.get('/saved', requireAuth, requireRole('learner'), listSavedJobs);
+router.post('/:id/save', requireAuth, requireRole('learner'), saveJob);
+router.delete('/:id/save', requireAuth, requireRole('learner'), unsaveJob);
+
 // Public read routes (for downstream Job Browser / Match % / Skill Gap)
-router.get('/', listPublicJobs);
-router.get('/:id', getJobById);
+router.get('/', optionalAuth, listPublicJobs);
+router.get('/:id', optionalAuth, getJobById);
 
 module.exports = router;

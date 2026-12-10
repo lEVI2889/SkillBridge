@@ -88,6 +88,12 @@ export function HomepageNavbar({
             Community
           </a>
           <Link
+            to="/jobs"
+            className="font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
+          >
+            Browse Jobs
+          </Link>
+          <Link
             to="/courses"
             className="font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
           >
@@ -242,6 +248,13 @@ export function HomepageNavbar({
               Community
             </a>
             <Link
+              to="/jobs"
+              onClick={() => setMobileMenuOpen(false)}
+              className="py-1 font-label text-label-lg text-coral-accent"
+            >
+              Browse Jobs
+            </Link>
+            <Link
               to="/courses"
               onClick={() => setMobileMenuOpen(false)}
               className="py-1 font-label text-label-lg text-coral-accent"
@@ -320,6 +333,7 @@ export function HomepageNavbar({
 }
 
 const BASE_WORKSPACE_TABS = [
+  { to: '/jobs', label: 'Jobs', mobileLabel: 'Jobs', status: 'live' },
   { to: '/recruiter/jobs', label: 'Job Posts', mobileLabel: 'Job Posts', status: 'live' },
   { to: '/cv', label: 'CV Management', mobileLabel: 'CVs', status: 'live' },
   { to: '/courses', label: 'Courses', mobileLabel: 'Courses', status: 'live' },

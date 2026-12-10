@@ -210,14 +210,24 @@ export default function HomepagePage({ auth, onOpenRoleModal, onJumpToSection })
                 Live recruiter roles in BDT and curated market listings via Adzuna with shared skill matching.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => navigate('/recruiter/jobs')}
-              className="inline-flex items-center gap-1.5 font-label text-label-lg text-coral-accent dark:text-dark-primary hover:underline self-start md:self-auto"
-            >
-              <span>Manage recruiter posts</span>
-              <ArrowRight className="w-[18px] h-[18px]" aria-hidden="true" />
-            </button>
+            <div className="flex flex-wrap items-center gap-4 self-start md:self-auto">
+              <button
+                type="button"
+                onClick={() => navigate('/jobs')}
+                className="inline-flex items-center gap-1.5 font-label text-label-lg text-electric-teal hover:underline"
+              >
+                <span>Browse all jobs &amp; match %</span>
+                <ArrowRight className="w-[18px] h-[18px]" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/recruiter/jobs')}
+                className="inline-flex items-center gap-1.5 font-label text-label-lg text-coral-accent dark:text-dark-primary hover:underline"
+              >
+                <span>Manage recruiter posts</span>
+                <ArrowRight className="w-[18px] h-[18px]" aria-hidden="true" />
+              </button>
+            </div>
           </header>
 
           {jobsLoading ? (
