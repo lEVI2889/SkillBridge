@@ -92,3 +92,72 @@ export function getSafeExternalApplyUrl(url) {
     return null;
   }
 }
+
+export function isJobRemote(job) {
+  if (!job) return false;
+  if (job.jobType === 'remote') return true;
+  return /\bremote\b/i.test(String(job.location || ''));
+}
+
+export function buildJobSearchQuery(filters = {}) {
+  const params = new URLSearchParams();
+
+  if (filters.status === 'closed') {
+    params.set('status', 'closed');
+  }
+
+  const q = typeof filters.q === 'string' ? filters.q.trim() : '';
+  if (q) params.set('q', q);
+
+  const location = typeof filters.location === 'string' ? filters.location.trim() : '';
+  if (location) params.set('location', location);
+
+  const workMode = typeof filters.workMode === 'string' ? filters.workMode.trim().toLowerCase() : '';
+  if (workMode === 'remote' || workMode === 'onsite') {
+    params.set('workMode', workMode);
+  }
+
+  const jobType = typeof filters.jobType === 'string' ? filters.jobType.trim() : '';
+  if (jobType && jobType !== 'all') {
+    params.set('jobType', jobType);
+  }
+
+  const minSal = parseFiniteNonNegative(filters.minSalary);
+  if (minSal !== null) params.set('minSalary', String(minSal));
+
+  const maxSal = parseFiniteNonNegative(filters.maxSalary);
+  if (maxSal !== null) params.set('maxSalary', String(maxSal));
+
+  const minMatch = parseFiniteNonNegative(filters.minMatch);
+  if (minMatch !== null && minMatch > 0) {
+    params.set('minMatch', String(Math.min(100, Math.round(minMatch))));
+  }
+
+  if (filters.savedOnly === true || filters.savedOnly === 'true') {
+    params.set('savedOnly', 'true');
+  }
+
+  const sort = typeof filters.sort === 'string' ? filters.sort.trim().toLowerCase() : '';
+  if (sort === 'match' || sort === 'newest' || sort === 'salary') {
+    params.set('sort', sort);
+  }
+
+  return params.toString();
+}
+
+export function getMatchBadgeTone(percentage, hasSkillTags = true) {
+  if (!hasSkillTags) {
+    return { tone: 'none', label: 'No skill tags' };
+  }
+  const score = Number.isFinite(Number(percentage))
+    ? Math.max(0, Math.min(100, Math.round(Number(percentage))))
+    : 0;
+
+  if (score >= 75) {
+    return { tone: 'high', label: `${score}% Match` };
+  }
+  if (score >= 45) {
+    return { tone: 'medium', label: `${score}% Match` };
+  }
+  return { tone: 'low', label: `${score}% Match` };
+}

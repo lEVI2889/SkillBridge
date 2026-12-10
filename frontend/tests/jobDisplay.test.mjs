@@ -1,12 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildJobSearchQuery,
   formatJobDeadline,
   formatJobSalary,
   formatJobType,
   getJobEmployerName,
+  getMatchBadgeTone,
   getProviderMarketLabel,
   getSafeExternalApplyUrl,
+  isJobRemote,
 } from '../src/utils/jobDisplayHelpers.js';
 
 describe('Public Jobs Display Helpers (Recruiter & Adzuna)', () => {
@@ -106,5 +109,32 @@ describe('Public Jobs Display Helpers (Recruiter & Adzuna)', () => {
     assert.equal(getSafeExternalApplyUrl('data:text/html,<script>'), null);
     assert.equal(getSafeExternalApplyUrl(''), null);
     assert.equal(getSafeExternalApplyUrl(null), null);
+  });
+
+  it('detects remote jobs, builds clean search queries, and classifies match badge tones', () => {
+    assert.equal(isJobRemote({ jobType: 'remote', location: 'Dhaka' }), true);
+    assert.equal(isJobRemote({ jobType: 'full-time', location: 'Remote (BD)' }), true);
+    assert.equal(isJobRemote({ jobType: 'full-time', location: 'Dhaka' }), false);
+
+    assert.equal(
+      buildJobSearchQuery({
+        q: ' React ',
+        location: '',
+        workMode: 'remote',
+        jobType: 'all',
+        minSalary: '40000',
+        maxSalary: '',
+        minMatch: 0,
+        savedOnly: false,
+        sort: 'match',
+      }),
+      'q=React&workMode=remote&minSalary=40000&sort=match'
+    );
+    assert.equal(buildJobSearchQuery({}), '');
+
+    assert.deepEqual(getMatchBadgeTone(85, true), { tone: 'high', label: '85% Match' });
+    assert.deepEqual(getMatchBadgeTone(55, true), { tone: 'medium', label: '55% Match' });
+    assert.deepEqual(getMatchBadgeTone(20, true), { tone: 'low', label: '20% Match' });
+    assert.deepEqual(getMatchBadgeTone(0, false), { tone: 'none', label: 'No skill tags' });
   });
 });

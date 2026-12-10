@@ -1,3 +1,5 @@
+import { buildJobSearchQuery } from '../utils/jobDisplayHelpers.js';
+
 const API_BASE = import.meta.env?.VITE_API_BASE_URL || '';
 
 const TOKEN_KEY = 'skillbridge_dev_token';
@@ -141,6 +143,15 @@ export const api = {
     request(`/api/skills/${encodeURIComponent(slug)}`, opts),
   getPublicJobs: (status = 'open') =>
     request(`/api/jobs${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+  searchJobs: (params = {}, opts = {}) => {
+    const qs = buildJobSearchQuery(params);
+    return request(`/api/jobs${qs ? `?${qs}` : ''}`, opts);
+  },
+  getSavedJobs: (opts = {}) => request('/api/jobs/saved', opts),
+  saveJob: (id, opts = {}) =>
+    request(`/api/jobs/${encodeURIComponent(id)}/save`, { ...opts, method: 'POST' }),
+  unsaveJob: (id, opts = {}) =>
+    request(`/api/jobs/${encodeURIComponent(id)}/save`, { ...opts, method: 'DELETE' }),
   getMyJobs: () => request('/api/jobs/mine'),
   createJob: (payload) => request('/api/jobs', { method: 'POST', body: payload }),
   updateJob: (id, payload) => request(`/api/jobs/${id}`, { method: 'PATCH', body: payload }),

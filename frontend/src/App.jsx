@@ -4,6 +4,7 @@ import { api, clearStoredAuth, getStoredAuth, setStoredAuth } from './api/client
 import { HomepageNavbar, WorkspaceNavbar } from './components/Navbar';
 import { RoleSwitcherModal } from './components/RoleSwitcherModal';
 import HomepagePage from './pages/HomepagePage';
+import JobsBoardPage from './pages/JobsBoardPage';
 import RecruiterJobsPage from './pages/RecruiterJobsPage';
 import CVManagerPage from './pages/CVManagerPage';
 import SkillDetailPage from './pages/SkillDetailPage';
@@ -132,6 +133,17 @@ function AppShell() {
               auth={auth}
               onOpenRoleModal={() => setIsRoleModalOpen(true)}
               onJumpToSection={handleJumpToSection}
+            />
+          }
+        />
+        <Route
+          path="/jobs"
+          element={
+            <JobsBoardPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
             />
           }
         />
