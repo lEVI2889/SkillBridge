@@ -465,17 +465,26 @@ export default function JobsBoardPage({
               <span className="opacity-75">(weighted 100% vs 70% CV)</span>
             </span>
           </div>
-          <Link
-            to="/cv"
-            className="inline-flex items-center gap-1.5 font-label text-label-md text-coral-accent dark:text-dark-primary hover:underline shrink-0"
-          >
-            <FileText className="w-4 h-4" aria-hidden="true" />
-            <span>
-              {(learnerSkillSummary?.totalMappedSkillCount ?? 0) === 0
-                ? 'Add CV skills to unlock Match %'
-                : 'Manage CV & skills'}
-            </span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-4 shrink-0">
+            <Link
+              to="/skill-gap"
+              className="inline-flex items-center gap-1.5 font-label text-label-md text-electric-teal hover:underline"
+            >
+              <Sparkles className="w-4 h-4" aria-hidden="true" />
+              <span>View Skill Gap</span>
+            </Link>
+            <Link
+              to="/cv"
+              className="inline-flex items-center gap-1.5 font-label text-label-md text-coral-accent dark:text-dark-primary hover:underline"
+            >
+              <FileText className="w-4 h-4" aria-hidden="true" />
+              <span>
+                {(learnerSkillSummary?.totalMappedSkillCount ?? 0) === 0
+                  ? 'Add CV skills to unlock Match %'
+                  : 'Manage CV & skills'}
+              </span>
+            </Link>
+          </div>
         </section>
       ) : (
         <section className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

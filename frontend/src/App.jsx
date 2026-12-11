@@ -7,6 +7,7 @@ import HomepagePage from './pages/HomepagePage';
 import JobsBoardPage from './pages/JobsBoardPage';
 import RecruiterJobsPage from './pages/RecruiterJobsPage';
 import CVManagerPage from './pages/CVManagerPage';
+import SkillGapPage from './pages/SkillGapPage';
 import SkillDetailPage from './pages/SkillDetailPage';
 import ForumPage from './pages/ForumPage';
 import InstructorCoursesPage from './pages/courses/InstructorCoursesPage';
@@ -308,7 +309,28 @@ function AppShell() {
             />
           }
         />
-        <Route path="/skills/:slug" element={<SkillDetailPage />} />
+        <Route
+          path="/skill-gap"
+          element={
+            <SkillGapPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
+        <Route
+          path="/skills/:slug"
+          element={
+            <SkillDetailPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
 
