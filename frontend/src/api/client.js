@@ -141,6 +141,21 @@ export const api = {
   getSkills: (q = '') => request(`/api/skills${q ? `?q=${encodeURIComponent(q)}` : ''}`),
   getSkillBySlug: (slug, opts = {}) =>
     request(`/api/skills/${encodeURIComponent(slug)}`, opts),
+  getSkillGap: (opts = {}) => request('/api/skills/gap', opts),
+  getLearningGoals: (opts = {}) => request('/api/skills/goals', opts),
+  addLearningGoal: (payload, opts = {}) =>
+    request('/api/skills/goals', { ...opts, method: 'POST', body: payload }),
+  updateLearningGoal: (skillId, payload, opts = {}) =>
+    request(`/api/skills/goals/${encodeURIComponent(skillId)}`, {
+      ...opts,
+      method: 'PATCH',
+      body: payload,
+    }),
+  removeLearningGoal: (skillId, opts = {}) =>
+    request(`/api/skills/goals/${encodeURIComponent(skillId)}`, {
+      ...opts,
+      method: 'DELETE',
+    }),
   getPublicJobs: (status = 'open') =>
     request(`/api/jobs${status ? `?status=${encodeURIComponent(status)}` : ''}`),
   searchJobs: (params = {}, opts = {}) => {

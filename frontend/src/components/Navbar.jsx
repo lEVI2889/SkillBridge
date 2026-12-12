@@ -117,6 +117,14 @@ export function HomepageNavbar({
           >
             Forum
           </Link>
+          {authUser?.role === 'learner' && (
+            <Link
+              to="/skill-gap"
+              className="font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
+            >
+              Skill Gap
+            </Link>
+          )}
           {authUser?.role === 'admin' && (
             <Link
               to="/admin/reports"
@@ -282,6 +290,15 @@ export function HomepageNavbar({
             >
               Forum
             </Link>
+            {authUser?.role === 'learner' && (
+              <Link
+                to="/skill-gap"
+                onClick={() => setMobileMenuOpen(false)}
+                className="py-1 font-label text-label-lg text-coral-accent"
+              >
+                Skill Gap
+              </Link>
+            )}
             {authUser?.role === 'admin' && (
               <Link
                 to="/admin/reports"
@@ -382,6 +399,12 @@ function getWorkspaceTabs(authUser) {
   } else if (authUser?.role === 'learner') {
     tabs.push(
       {
+        to: '/skill-gap',
+        label: 'Skill Gap',
+        mobileLabel: 'Skill Gap',
+        status: 'live',
+      },
+      {
         to: '/my-learning',
         label: 'My Learning',
         mobileLabel: 'Learning',
@@ -425,6 +448,9 @@ function isTabActive(pathname, tabTo) {
   }
   if (tabTo === '/admin/reports') {
     return pathname === '/admin/reports' || pathname.startsWith('/admin/reports/');
+  }
+  if (tabTo === '/skill-gap') {
+    return pathname === '/skill-gap' || pathname.startsWith('/skills/');
   }
   return pathname === tabTo;
 }
