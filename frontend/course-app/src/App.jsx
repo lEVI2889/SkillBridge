@@ -1,5 +1,4 @@
-import { Link, NavLink, Route, Routes } from "react-router-dom";
-import TokenSetup from "./components/TokenSetup";
+import { Link, Navigate, NavLink, Route, Routes } from "react-router-dom";
 import CoursesPage from "./pages/instructor/CoursesPage";
 import TracksPage from "./pages/instructor/TracksPage";
 import CouponsPage from "./pages/instructor/CouponsPage";
@@ -8,18 +7,24 @@ import CheckoutPage from "./pages/CheckoutPage";
 import PaymentResultPage from "./pages/PaymentResultPage";
 import EnrollmentsPage from "./pages/learner/EnrollmentsPage";
 import PaymentsPage from "./pages/learner/PaymentsPage";
+import MockGatewayPage from "./pages/MockGatewayPage";
+import DevRoleSwitcher from "./components/DevRoleSwitcher";
+import PremiumPage from "./pages/PremiumPage";
+import LearnPlaceholderPage from "./pages/LearnPlaceholderPage";
+import SalesPage from "./pages/instructor/SalesPage";
+import AdminPaymentsPage from "./pages/admin/AdminPaymentsPage";
+import BrowseCoursesPage from "./pages/learner/BrowseCoursesPage";
+import { useCurrentUser } from "./context/RoleContext";
 
-const links = [
-  ["/instructor/courses", "Courses"],
-  ["/instructor/tracks", "Career tracks"],
-  ["/instructor/coupons", "Coupons"],
-  ["/admin/approvals", "Admin approvals"],
-  ["/checkout", "Checkout"],
-  ["/learner/enrollments", "Enrollments"],
-  ["/learner/payments", "Payment history"],
-];
+const linksByRole = {
+  instructor: [["/instructor/courses", "My Courses"], ["/instructor/courses", "Create Course"], ["/instructor/tracks", "Career Tracks"], ["/instructor/coupons", "Coupons"], ["/instructor/sales", "Sales"]],
+  learner: [["/", "Browse Courses"], ["/learner/enrollments", "My Enrollments"], ["/learner/payments", "Payment History"], ["/premium", "Premium"]],
+  admin: [["/admin/approvals", "Course Approval"], ["/admin/payments", "Payment Records"]],
+};
 
 export default function App() {
+  const { role } = useCurrentUser();
+  const links = linksByRole[role] || [];
   return (
     <div className="min-h-screen">
       <header className="border-b border-slate-200 bg-white">
@@ -37,26 +42,40 @@ export default function App() {
         </div>
       </header>
       <main className="mx-auto max-w-7xl space-y-5 px-4 py-8 sm:px-6 lg:px-8">
-        <TokenSetup />
         <Routes>
           <Route path="/" element={<Home />} />
-          <Route path="/instructor/courses" element={<CoursesPage />} />
-          <Route path="/instructor/tracks" element={<TracksPage />} />
-          <Route path="/instructor/coupons" element={<CouponsPage />} />
-          <Route path="/admin/approvals" element={<ApprovalsPage />} />
-          <Route path="/checkout" element={<CheckoutPage />} />
-          <Route path="/payment/:status" element={<PaymentResultPage />} />
-          <Route path="/learner/enrollments" element={<EnrollmentsPage />} />
-          <Route path="/learner/payments" element={<PaymentsPage />} />
-          <Route path="*" element={<Home />} />
+          <Route path="/instructor/courses" element={<ProtectedRoute roles={["instructor"]}><CoursesPage /></ProtectedRoute>} />
+          <Route path="/instructor/tracks" element={<ProtectedRoute roles={["instructor"]}><TracksPage /></ProtectedRoute>} />
+          <Route path="/instructor/coupons" element={<ProtectedRoute roles={["instructor"]}><CouponsPage /></ProtectedRoute>} />
+          <Route path="/instructor/sales" element={<ProtectedRoute roles={["instructor"]}><SalesPage /></ProtectedRoute>} />
+          <Route path="/admin/approvals" element={<ProtectedRoute roles={["admin"]}><ApprovalsPage /></ProtectedRoute>} />
+          <Route path="/admin/payments" element={<ProtectedRoute roles={["admin"]}><AdminPaymentsPage /></ProtectedRoute>} />
+          <Route path="/checkout" element={<ProtectedRoute roles={["learner"]}><CheckoutPage /></ProtectedRoute>} />
+          <Route path="/premium" element={<ProtectedRoute roles={["learner"]}><PremiumPage /></ProtectedRoute>} />
+          <Route path="/learn/:courseId" element={<ProtectedRoute roles={["learner"]}><LearnPlaceholderPage /></ProtectedRoute>} />
+          <Route path="/payment/:status" element={<ProtectedRoute roles={["learner"]}><PaymentResultPage /></ProtectedRoute>} />
+          <Route path="/mock-gateway" element={<ProtectedRoute roles={["learner"]}><MockGatewayPage /></ProtectedRoute>} />
+          <Route path="/learner/enrollments" element={<ProtectedRoute roles={["learner"]}><EnrollmentsPage /></ProtectedRoute>} />
+          <Route path="/learner/payments" element={<ProtectedRoute roles={["learner", "admin"]}><PaymentsPage /></ProtectedRoute>} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         <footer className="pt-6 text-center text-xs text-slate-400">SkillBridge · BDT · SSLCommerz sandbox integration</footer>
       </main>
+      <DevRoleSwitcher />
     </div>
   );
 }
 
+function ProtectedRoute({ roles, children }) {
+  const { role } = useCurrentUser();
+  if (!role) return <div className="panel text-slate-500">Loading role…</div>;
+  if (!roles.includes(role)) return <div className="panel"><h1 className="text-xl font-bold">403 - Access denied</h1><p className="mt-2 text-slate-600">This page is not available for the {role} role.</p></div>;
+  return children;
+}
+
 function Home() {
+  const { role } = useCurrentUser();
+  if (role === "learner") return <BrowseCoursesPage />;
   return (
     <section className="overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-700 via-indigo-600 to-violet-600 p-7 text-white sm:p-10">
       <p className="text-sm font-bold uppercase tracking-[0.2em] text-indigo-200">Instructor · learner · admin</p>

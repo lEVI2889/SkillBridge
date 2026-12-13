@@ -7,7 +7,13 @@ const careerTrackSchema = new mongoose.Schema(
     description: { type: String, required: true, trim: true, maxlength: 10000 },
     instructor: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
     courses: [{ type: mongoose.Schema.Types.ObjectId, ref: "Course", required: true }],
+    thumbnail: {
+      url: { type: String, trim: true, default: "" },
+      publicId: { type: String, trim: true, default: null },
+    },
     thumbnailUrl: { type: String, trim: true, default: "" },
+    targetRole: { type: String, trim: true, maxlength: 160, default: "" },
+    bundlePrice: { type: Number, min: 0, default: null },
     price: {
       type: Number,
       required: true,
@@ -17,13 +23,13 @@ const careerTrackSchema = new mongoose.Schema(
     isFree: { type: Boolean, default: false, required: true },
     status: {
       type: String,
-      enum: ["draft", "pending", "approved", "rejected", "archived"],
+      enum: ["draft", "pending_approval", "published", "rejected", "archived"],
       default: "draft",
       index: true,
     },
     rejectionReason: { type: String, trim: true, maxlength: 1000, default: "" },
     submittedAt: { type: Date, default: null },
-    approvedAt: { type: Date, default: null },
+    publishedAt: { type: Date, default: null },
   },
   { timestamps: true }
 );

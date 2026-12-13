@@ -54,6 +54,13 @@ test("course submission requires complete sections and lessons", () => {
     /needs a video URL/
   );
   assert.doesNotThrow(() => validateSubmissionContent({
+    title: "React Foundations",
+    description: "Learn reusable interfaces, state, and hooks with React.",
+    level: "beginner",
+    skills: [objectId()],
+    thumbnail: { url: "https://example.com/course.jpg", publicId: null },
+    isFree: true,
+    price: 0,
     sections: [{ title: "Start here", lessons: [{ title: "Welcome", type: "text", textContent: "Welcome to the course." }] }],
   }));
 });

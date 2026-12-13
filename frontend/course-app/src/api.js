@@ -1,4 +1,6 @@
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001/api";
+import axios from "axios";
+
+const API_URL = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || "http://localhost:5001/api";
 
 export function getToken() {
   return localStorage.getItem("skillbridge_token") || "";
@@ -9,34 +11,43 @@ export function setToken(value) {
   else localStorage.removeItem("skillbridge_token");
 }
 
-export async function api(path, options = {}) {
-  const headers = new Headers(options.headers || {});
+const client = axios.create({ baseURL: API_URL });
+
+client.interceptors.request.use((config) => {
   const token = getToken();
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  if (options.body && !(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
-  let response;
+  if (token) config.headers.Authorization = `Bearer ${token}`;
   try {
-    response = await fetch(`${API_URL}${path}`, { ...options, headers });
+    const devUser = JSON.parse(localStorage.getItem("skillbridge_dev_role"));
+    if (devUser?._id) config.headers["x-dev-user-id"] = devUser._id;
+  } catch {}
+  return config;
+});
+
+export async function api(path, options = {}) {
+  try {
+    const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
+    const response = await client.request({
+      url: path,
+      method: options.method || "GET",
+      data: isFormData || typeof options.body === "string" ? options.body : options.body ? JSON.parse(options.body) : undefined,
+      headers: options.body && !isFormData ? { "Content-Type": "application/json", ...options.headers } : options.headers,
+      responseType: options.responseType,
+    });
+    return response.data;
   } catch (error) {
-    if (error instanceof TypeError) {
+    if (error.code === "ERR_NETWORK") {
       throw new Error(`Cannot reach the SkillBridge API at ${API_URL}. Start the backend and check its MongoDB connection.`);
     }
-    throw error;
-  }
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
+    let body = error.response?.data || {};
+    if (typeof Blob !== "undefined" && body instanceof Blob) {
+      try { body = JSON.parse(await body.text()); } catch { body = {}; }
+    }
     const details = Array.isArray(body.errors)
-      ? body.errors.map((error) => {
-        if (typeof error === "string") return error;
-        return error.field ? `${error.field}: ${error.message}` : error.message;
-      }).filter(Boolean)
+      ? body.errors.map((item) => typeof item === "string" ? item : item.field ? `${item.field}: ${item.message}` : item.message).filter(Boolean)
       : [];
-    const message = body.message || `Request failed (${response.status}).`;
+    const message = body.message || `Request failed (${error.response?.status || "unknown"}).`;
     throw new Error(details.length ? `${message} ${details.join(" ")}` : message);
   }
-  if (response.headers.get("content-type")?.includes("application/pdf")) return response.blob();
-  if (response.status === 204) return null;
-  return response.json();
 }
 
 export function jsonBody(value) {

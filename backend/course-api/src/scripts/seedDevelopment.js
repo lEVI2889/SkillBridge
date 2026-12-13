@@ -1,17 +1,17 @@
 const path = require("path");
 require("dotenv").config({ path: path.resolve(__dirname, "../../../.env") });
 const mongoose = require("mongoose");
-const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 const Skill = require("../models/Skill");
 
 async function seed() {
   if (process.env.NODE_ENV === "production") throw new Error("Development seed is disabled in production.");
-  if (!process.env.MONGODB_URI || !process.env.JWT_SECRET) throw new Error("Set MONGODB_URI and JWT_SECRET before seeding.");
+  if (!process.env.MONGODB_URI) throw new Error("Set MONGODB_URI before seeding.");
   await mongoose.connect(process.env.MONGODB_URI);
   const fixtures = [
     { name: "SkillBridge Instructor", email: "instructor@example.test", role: "instructor" },
-    { name: "SkillBridge Learner", email: "learner@example.test", role: "learner" },
+    { name: "SkillBridge Learner One", email: "learner1@example.test", role: "learner" },
+    { name: "SkillBridge Learner Two", email: "learner2@example.test", role: "learner" },
     { name: "SkillBridge Admin", email: "admin@example.test", role: "admin" },
   ];
   for (const fixture of fixtures) {
@@ -20,8 +20,7 @@ async function seed() {
       { $setOnInsert: fixture },
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );
-    const token = jwt.sign({ sub: String(user._id) }, process.env.JWT_SECRET, { expiresIn: "7d" });
-    console.log(`${fixture.role.toUpperCase()}_TOKEN=${token}`);
+    console.log(`${fixture.role.toUpperCase()} ${fixture.email} ${String(user._id)}`);
   }
   for (const name of ["JavaScript", "React", "Node.js", "MongoDB", "Express"]) {
     await Skill.updateOne({ name }, { $setOnInsert: { name } }, { upsert: true });

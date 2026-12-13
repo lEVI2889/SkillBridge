@@ -10,10 +10,15 @@ async function authenticate(req, res, next) {
     const userId = payload.sub || payload.userId || payload.id;
     if (!userId) return res.status(401).json({ message: "Invalid authentication token." });
 
-    const user = await User.findById(userId).select("_id role email subscriptionStatus subscriptionExpiresAt");
-    if (!user) return res.status(401).json({ message: "Account not found." });
+    const user = await User.findById(userId).select("_id role name email subscriptionStatus subscriptionExpiresAt");
+    if (!user) return res.status(401).json({ success: false, message: "Account not found." });
 
-    req.user = user;
+    req.user = {
+      _id: user._id,
+      role: user.role,
+      name: user.name || "",
+      email: user.email,
+    };
     next();
   } catch (error) {
     if (error.name === "JsonWebTokenError" || error.name === "TokenExpiredError") {

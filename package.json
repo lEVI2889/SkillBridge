@@ -4,7 +4,11 @@
   "scripts": {
     "dev": "concurrently -k -n API,WEB \"npm --prefix backend/course-api run dev\" \"npm --prefix frontend/course-app run dev\"",
     "build": "npm --prefix frontend/course-app run build",
-    "start": "npm --prefix backend/course-api start"
+    "start": "npm --prefix backend/course-api start",
+    "seed": "npm --prefix backend/course-api run seed",
+    "seed:demo": "npm --prefix backend/course-api run seed:demo",
+    "migrate": "npm --prefix backend/course-api run migrate",
+    "indexes:sync": "npm --prefix backend/course-api run indexes:sync"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

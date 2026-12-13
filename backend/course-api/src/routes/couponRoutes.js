@@ -1,6 +1,6 @@
 const express = require("express");
 const { body, param } = require("express-validator");
-const { authenticate, requireRole } = require("../middleware/auth");
+const { currentUser, requireRole } = require("../middleware/devAuth");
 const validate = require("../middleware/validate");
 const asyncHandler = require("../utils/asyncHandler");
 const controller = require("../controllers/couponController");
@@ -11,6 +11,8 @@ const bodyRules = [
   body("discountType").isIn(["percent", "fixed"]),
   body("discountValue").isFloat({ gt: 0 }).toFloat(),
   body("expiresAt").isISO8601().toDate(),
+  body("startsAt").optional({ nullable: true }).isISO8601().toDate(),
+  body("minPurchase").optional({ nullable: true }).isFloat({ min: 0 }).toFloat(),
   body("usageLimit").optional({ nullable: true }).isInt({ min: 1 }).toInt(),
   body("perUserLimit").isInt({ min: 1 }).toInt(),
   body("applicableCourses").isArray(),
@@ -18,9 +20,9 @@ const bodyRules = [
   body("isActive").isBoolean().toBoolean(),
 ];
 
-router.get("/mine", authenticate, requireRole("instructor"), asyncHandler(controller.listMine));
-router.post("/", authenticate, requireRole("instructor"), bodyRules, validate, asyncHandler(controller.create));
-router.put("/:id", authenticate, requireRole("instructor"), param("id").isMongoId(), bodyRules, validate, asyncHandler(controller.update));
-router.delete("/:id", authenticate, requireRole("instructor"), param("id").isMongoId(), validate, asyncHandler(controller.remove));
+router.get("/mine", currentUser, requireRole("instructor"), asyncHandler(controller.listMine));
+router.post("/", currentUser, requireRole("instructor"), bodyRules, validate, asyncHandler(controller.create));
+router.put("/:id", currentUser, requireRole("instructor"), param("id").isMongoId(), bodyRules, validate, asyncHandler(controller.update));
+router.delete("/:id", currentUser, requireRole("instructor"), param("id").isMongoId(), validate, asyncHandler(controller.remove));
 
 module.exports = router;
