@@ -13,6 +13,7 @@ const STATUS_BADGE = {
   success: 'bg-success/20 text-success dark:text-emerald-300',
   pending: 'bg-warning/20 text-warning dark:text-amber-300',
   failed: 'bg-light-error-container text-light-on-error-container',
+  refunded: 'bg-warning/20 text-warning dark:text-amber-300',
   cancelled:
     'bg-light-surface-container-highest dark:bg-dark-surface-container-highest text-light-on-surface-variant',
 };

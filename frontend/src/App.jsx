@@ -14,16 +14,20 @@ import InstructorCoursesPage from './pages/courses/InstructorCoursesPage';
 import InstructorCourseEditorPage from './pages/courses/InstructorCourseEditorPage';
 import InstructorTracksPage from './pages/courses/InstructorTracksPage';
 import InstructorCouponsPage from './pages/courses/InstructorCouponsPage';
+import InstructorSalesPage from './pages/courses/InstructorSalesPage';
 import AdminApprovalsPage from './pages/courses/AdminApprovalsPage';
 import AdminReportsPage from './pages/admin/AdminReportsPage';
+import AdminPaymentsPage from './pages/admin/AdminPaymentsPage';
 import CoursesCatalogPage from './pages/courses/CoursesCatalogPage';
 import CareerTracksPage from './pages/courses/CareerTracksPage';
 import CourseDetailPage from './pages/courses/CourseDetailPage';
 import CoursePlayerPage from './pages/courses/CoursePlayerPage';
 import MyLearningPage from './pages/courses/MyLearningPage';
 import CheckoutPage from './pages/courses/CheckoutPage';
+import MockGatewayPage from './pages/courses/MockGatewayPage';
 import PaymentResultPage from './pages/courses/PaymentResultPage';
 import PaymentsPage from './pages/courses/PaymentsPage';
+import PremiumPage from './pages/courses/PremiumPage';
 
 function AppShell() {
   const location = useLocation();
@@ -206,6 +210,28 @@ function AppShell() {
             />
           }
         />
+        <Route
+          path="/mock-gateway"
+          element={
+            <MockGatewayPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
+        <Route
+          path="/premium"
+          element={
+            <PremiumPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
         <Route path="/payment/:status" element={<PaymentResultPage />} />
         <Route
           path="/payments"
@@ -222,6 +248,17 @@ function AppShell() {
           path="/instructor/coupons"
           element={
             <InstructorCouponsPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
+        <Route
+          path="/instructor/sales"
+          element={
+            <InstructorSalesPage
               auth={auth}
               devPersonas={devPersonas}
               onSelectPersona={handleSelectPersona}
@@ -285,6 +322,17 @@ function AppShell() {
           }
         />
         <Route path="/admin/reports" element={<AdminReportsPage auth={auth} />} />
+        <Route
+          path="/admin/payments"
+          element={
+            <AdminPaymentsPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
         <Route
           path="/forum"
           element={
