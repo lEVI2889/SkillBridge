@@ -379,6 +379,12 @@ function getWorkspaceTabs(authUser) {
         label: 'Coupons',
         mobileLabel: 'Coupons',
         status: 'live',
+      },
+      {
+        to: '/instructor/sales',
+        label: 'Sales',
+        mobileLabel: 'Sales',
+        status: 'live',
       }
     );
   } else if (authUser?.role === 'admin') {
@@ -394,6 +400,12 @@ function getWorkspaceTabs(authUser) {
         label: 'Reports',
         mobileLabel: 'Reports',
         status: 'live',
+      },
+      {
+        to: '/admin/payments',
+        label: 'Payments',
+        mobileLabel: 'Payments',
+        status: 'live',
       }
     );
   } else if (authUser?.role === 'learner') {
@@ -408,6 +420,12 @@ function getWorkspaceTabs(authUser) {
         to: '/my-learning',
         label: 'My Learning',
         mobileLabel: 'Learning',
+        status: 'live',
+      },
+      {
+        to: '/premium',
+        label: 'Premium',
+        mobileLabel: 'Premium',
         status: 'live',
       },
       {
@@ -440,14 +458,23 @@ function isTabActive(pathname, tabTo) {
   if (tabTo === '/instructor/coupons') {
     return pathname === '/instructor/coupons' || pathname.startsWith('/instructor/coupons/');
   }
+  if (tabTo === '/instructor/sales') {
+    return pathname === '/instructor/sales' || pathname.startsWith('/instructor/sales/');
+  }
   if (tabTo === '/payments') {
     return pathname === '/payments' || pathname.startsWith('/payment/');
+  }
+  if (tabTo === '/premium') {
+    return pathname === '/premium';
   }
   if (tabTo === '/admin/courses/approvals') {
     return pathname.startsWith('/admin/courses');
   }
   if (tabTo === '/admin/reports') {
     return pathname === '/admin/reports' || pathname.startsWith('/admin/reports/');
+  }
+  if (tabTo === '/admin/payments') {
+    return pathname === '/admin/payments' || pathname.startsWith('/admin/payments/');
   }
   if (tabTo === '/skill-gap') {
     return pathname === '/skill-gap' || pathname.startsWith('/skills/');

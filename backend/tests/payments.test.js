@@ -105,6 +105,7 @@ describe('Phase 5 Checkout, Coupons, Subscriptions & Replica-Set Transactions', 
   before(async () => {
     process.env.USE_IN_MEMORY_DB = 'true';
     process.env.NODE_ENV = 'test';
+    process.env.PAYMENT_PROVIDER = 'sslcommerz';
     process.env.SSL_COMMERZ_IS_LIVE = 'false';
     process.env.SSL_COMMERZ_STORE_ID = 'testbox';
     process.env.SSL_COMMERZ_STORE_PASSWORD = 'testpass';

@@ -51,9 +51,20 @@ const paymentSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['pending', 'success', 'failed', 'cancelled'],
+      enum: ['pending', 'success', 'failed', 'cancelled', 'refunded'],
       default: 'pending',
       index: true,
+    },
+    provider: {
+      type: String,
+      enum: ['sslcommerz', 'mock', 'free'],
+      default: 'sslcommerz',
+      index: true,
+    },
+    subscriptionPlan: {
+      type: String,
+      enum: ['monthly', 'yearly', null],
+      default: null,
     },
     transactionId: { type: String, required: true, unique: true },
     gatewayInitState: {

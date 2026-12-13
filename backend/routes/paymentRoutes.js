@@ -47,6 +47,7 @@ router.post(
     body('itemId')
       .if((_value, { req }) => req.body.itemType !== 'premium')
       .isMongoId(),
+    body('plan').optional({ values: 'falsy' }).isIn(['monthly', 'yearly']),
     body('couponCode').optional({ values: 'falsy' }).isString().trim().isLength({ min: 3, max: 32 }),
     body('phone').optional({ values: 'falsy' }).isString().trim().isLength({ min: 8, max: 20 }),
   ],
@@ -61,6 +62,29 @@ router.get('/callback/fail', callbackLimiter, asyncHandler(controller.failureCal
 router.post('/callback/cancel', callbackLimiter, asyncHandler(controller.cancelCallback));
 router.get('/callback/cancel', callbackLimiter, asyncHandler(controller.cancelCallback));
 router.post('/callback/ipn', callbackLimiter, asyncHandler(controller.ipnCallback));
+
+router.get('/subscription/me', requireAuth, asyncHandler(controller.mySubscription));
+router.get('/status/:transactionId', requireAuth, asyncHandler(controller.paymentStatus));
+router.get(
+  '/sales/mine',
+  requireAuth,
+  requireRole('instructor'),
+  asyncHandler(controller.instructorSales)
+);
+router.get(
+  '/admin',
+  requireAuth,
+  requireRole('admin'),
+  asyncHandler(controller.adminListPayments)
+);
+router.post(
+  '/admin/:id/refund',
+  requireAuth,
+  requireRole('admin'),
+  param('id').isMongoId(),
+  validate,
+  asyncHandler(controller.adminRefundPayment)
+);
 
 router.get('/mine', requireAuth, asyncHandler(controller.myPayments));
 router.get('/enrollments', requireAuth, requireRole('learner'), asyncHandler(controller.myEnrollments));

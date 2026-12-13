@@ -24,10 +24,13 @@ export default function CheckoutPage({
 
   const itemType = searchParams.get('type') || '';
   const itemId = searchParams.get('id') || '';
+  const plan = searchParams.get('plan') === 'yearly' ? 'yearly' : 'monthly';
 
   const [courses, setCourses] = useState([]);
   const [tracks, setTracks] = useState([]);
   const [premiumPrice, setPremiumPrice] = useState(null);
+  const [premiumYearlyPrice, setPremiumYearlyPrice] = useState(null);
+  const [paymentMode, setPaymentMode] = useState('sandbox');
   const [pricingError, setPricingError] = useState('');
   const [catalogLoading, setCatalogLoading] = useState(true);
 
@@ -80,6 +83,8 @@ export default function CheckoutPage({
 
       if (pricingRes.status === 'fulfilled') {
         setPremiumPrice(pricingRes.value?.premiumMonthlyPrice ?? null);
+        setPremiumYearlyPrice(pricingRes.value?.premiumYearlyPrice ?? null);
+        setPaymentMode(pricingRes.value?.mode || 'sandbox');
       } else if (pricingRes.reason?.name !== 'AbortError') {
         setPricingError(
           pricingRes.reason?.message || 'Premium monthly pricing is not currently configured.'
@@ -108,8 +113,11 @@ export default function CheckoutPage({
     if (itemType === 'premium') {
       return {
         _id: 'premium',
-        title: 'SkillBridge Premium (1 Month)',
-        price: premiumPrice,
+        title:
+          plan === 'yearly'
+            ? 'SkillBridge Premium (1 Year)'
+            : 'SkillBridge Premium (1 Month)',
+        price: plan === 'yearly' ? premiumYearlyPrice : premiumPrice,
         isFree: false,
       };
     }
@@ -120,7 +128,7 @@ export default function CheckoutPage({
       return tracks.find((t) => String(t._id) === itemId) || null;
     }
     return null;
-  }, [itemType, itemId, courses, tracks, premiumPrice]);
+  }, [itemType, itemId, plan, courses, tracks, premiumPrice, premiumYearlyPrice]);
 
   const activeCoupon = appliedCoupon.scopeKey === fullScope ? appliedCoupon.result : null;
   const activeCouponCode = appliedCoupon.scopeKey === fullScope ? appliedCoupon.code : '';
@@ -133,8 +141,12 @@ export default function CheckoutPage({
 
   const needsGateway = Boolean(product && dueAmount != null && dueAmount > 0);
 
-  function chooseItem(nextType, nextId = '') {
+  function chooseItem(nextType, nextId = '', nextPlan = plan) {
     setError('');
+    if (nextType === 'premium') {
+      setSearchParams({ type: 'premium', plan: nextPlan === 'yearly' ? 'yearly' : 'monthly' });
+      return;
+    }
     setSearchParams(nextId ? { type: nextType, id: nextId } : nextType ? { type: nextType } : {});
   }
 
@@ -178,6 +190,7 @@ export default function CheckoutPage({
         {
           itemType,
           itemId: itemType === 'premium' ? undefined : itemId,
+          plan: itemType === 'premium' ? plan : undefined,
           couponCode: activeCouponCode || undefined,
           phone: needsGateway ? phone.trim() : undefined,
         },
@@ -250,6 +263,16 @@ export default function CheckoutPage({
           onSubmit={handleCheckout}
           className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container p-6 flex flex-col gap-5"
         >
+          {paymentMode === 'mock' && (
+            <div
+              role="status"
+              className="rounded border border-warning/40 bg-warning/10 px-4 py-3 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
+            >
+              <strong>Local Mock Payment Mode active:</strong> Paid checkouts will redirect to{' '}
+              <code>/mock-gateway</code> so you can simulate bKash/Nagad/Card success, failure, and cancellation locally.
+            </div>
+          )}
+
           {error && (
             <div
               role="alert"
@@ -277,9 +300,37 @@ export default function CheckoutPage({
                 <option value="">Select item type...</option>
                 <option value="course">Published Course</option>
                 <option value="careerTrack">Published Career Track</option>
-                <option value="premium">Premium Subscription (1 Month)</option>
+                <option value="premium">Premium Subscription</option>
               </select>
             </div>
+
+            {itemType === 'premium' && (
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="checkout-premium-plan"
+                  className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface"
+                >
+                  Subscription Plan
+                </label>
+                <select
+                  id="checkout-premium-plan"
+                  value={plan}
+                  onChange={(e) => chooseItem('premium', '', e.target.value)}
+                  className="rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-high px-3 py-2 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
+                >
+                  <option value="monthly">
+                    Monthly (30 days) ·{' '}
+                    {premiumPrice != null ? `BDT ${Number(premiumPrice).toFixed(2)}` : '...'}
+                  </option>
+                  <option value="yearly">
+                    Yearly (365 days) ·{' '}
+                    {premiumYearlyPrice != null
+                      ? `BDT ${Number(premiumYearlyPrice).toFixed(2)}`
+                      : '...'}
+                  </option>
+                </select>
+              </div>
+            )}
 
             {itemType === 'course' && (
               <div className="flex flex-col gap-1.5">

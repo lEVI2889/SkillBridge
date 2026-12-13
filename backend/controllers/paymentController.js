@@ -9,6 +9,7 @@ const Coupon = require('../models/Coupon');
 const CouponUsage = require('../models/CouponUsage');
 const CouponUserLimit = require('../models/CouponUserLimit');
 const Subscription = require('../models/Subscription');
+const RefundLog = require('../models/RefundLog');
 const User = require('../models/User');
 const { DEV_PERSONAS } = require('../routes/authRoutes');
 const { resolveInstructorSummary } = require('./courseController');
@@ -28,6 +29,23 @@ function httpError(status, message) {
   return error;
 }
 
+function isMockPaymentMode() {
+  return (
+    process.env.NODE_ENV !== 'production' &&
+    String(process.env.PAYMENT_PROVIDER || '').trim().toLowerCase() === 'mock'
+  );
+}
+
+function getPremiumYearlyPrice(monthlyPrice) {
+  const configured = Number(
+    process.env.PREMIUM_YEARLY_PRICE_BDT || process.env.PREMIUM_YEARLY_BDT
+  );
+  if (isBdtAmount(configured) && configured > 0) {
+    return configured;
+  }
+  return roundBdt(monthlyPrice * 10);
+}
+
 function serializePayment(payment) {
   const plain = typeof payment.toObject === 'function' ? payment.toObject() : { ...payment };
   return {
@@ -44,6 +62,8 @@ function serializePayment(payment) {
     currency: plain.currency || 'BDT',
     discountAmount: plain.discountAmount || 0,
     status: plain.status,
+    provider: plain.provider || 'sslcommerz',
+    subscriptionPlan: plain.subscriptionPlan || null,
     transactionId: plain.transactionId,
     paidAt: plain.paidAt || null,
     checkoutExpiresAt: plain.checkoutExpiresAt || null,
@@ -68,19 +88,25 @@ async function ensureUserRecord(userId, fallbackMeta = {}, session = null) {
   return created;
 }
 
-async function getProduct(itemType, itemId, session = null) {
+async function getProduct(itemType, itemId, session = null, options = {}) {
   if (itemType === 'premium') {
-    const price = Number(process.env.PREMIUM_MONTHLY_PRICE_BDT);
-    if (!isBdtAmount(price) || price <= 0) {
+    const monthlyPrice = Number(process.env.PREMIUM_MONTHLY_PRICE_BDT);
+    if (!isBdtAmount(monthlyPrice) || monthlyPrice <= 0) {
       throw httpError(
         503,
         'Premium subscription price is not configured as a valid BDT amount.'
       );
     }
+    const plan = options.plan === 'yearly' ? 'yearly' : 'monthly';
+    const price = plan === 'yearly' ? getPremiumYearlyPrice(monthlyPrice) : monthlyPrice;
     return {
       itemType: 'premium',
       itemId: null,
-      itemName: 'SkillBridge Premium (1 month)',
+      itemName:
+        plan === 'yearly'
+          ? 'SkillBridge Premium (1 year)'
+          : 'SkillBridge Premium (1 month)',
+      plan,
       price,
       isFree: false,
       instructor: null,
@@ -443,7 +469,7 @@ async function reconcileExpiredPendingPayments(filter = {}) {
     ...filter,
   })
     .select(
-      '_id user itemType itemId itemName bundleCourses coupon amount discountAmount transactionId status gatewaySessionInitialized gatewayInitState gatewayInitAttemptedAt checkoutExpiresAt'
+      '_id user itemType itemId itemName bundleCourses coupon amount discountAmount transactionId status provider gatewaySessionInitialized gatewayInitState gatewayInitAttemptedAt checkoutExpiresAt'
     )
     .sort({ checkoutExpiresAt: 1 })
     .limit(100)
@@ -452,6 +478,16 @@ async function reconcileExpiredPendingPayments(filter = {}) {
   const summary = { checked: expired.length, fulfilled: 0, released: 0, unresolved: 0 };
 
   for (const payment of expired) {
+    if (payment.provider === 'mock' && process.env.NODE_ENV !== 'production') {
+      const updated = await updateFailure(
+        payment,
+        { message: 'Mock checkout expired before completion.' },
+        'failed'
+      );
+      if (updated) summary.released += 1;
+      continue;
+    }
+
     // Release without querying the gateway only when stored fields prove it never attempted gateway init
     if (isKnownLocalOnlyPayment(payment)) {
       const updated = await updateFailure(
@@ -514,8 +550,9 @@ function pricing(req, res) {
   }
   return res.json({
     premiumMonthlyPrice: premiumPrice,
+    premiumYearlyPrice: getPremiumYearlyPrice(premiumPrice),
     currency: 'BDT',
-    mode: 'sandbox',
+    mode: isMockPaymentMode() ? 'mock' : 'sandbox',
   });
 }
 
@@ -623,7 +660,9 @@ async function fulfillPayment(payment, session) {
       currentUser.subscriptionExpiresAt > now
         ? currentUser.subscriptionExpiresAt
         : now;
-    const durationDays = Number(process.env.PREMIUM_DURATION_DAYS || 30);
+    const plan = payment.subscriptionPlan === 'yearly' ? 'yearly' : 'monthly';
+    const durationDays =
+      plan === 'yearly' ? 365 : Number(process.env.PREMIUM_DURATION_DAYS || 30);
     const expiresAt = new Date(start.getTime() + durationDays * 86400000);
 
     await Subscription.create(
@@ -631,6 +670,7 @@ async function fulfillPayment(payment, session) {
         {
           user: payment.user,
           payment: payment._id,
+          plan,
           status: 'active',
           startsAt: now,
           expiresAt,
@@ -651,6 +691,7 @@ async function checkout(req, res) {
   await expirePendingPayments();
 
   const { itemType, itemId, couponCode, phone } = req.body;
+  const plan = req.body.plan === 'yearly' ? 'yearly' : 'monthly';
   if (!['course', 'careerTrack', 'premium'].includes(itemType)) {
     throw httpError(400, 'Invalid itemType.');
   }
@@ -658,7 +699,7 @@ async function checkout(req, res) {
     throw httpError(400, 'Your account must have an email address before checkout.');
   }
 
-  const initialProduct = await getProduct(itemType, itemId);
+  const initialProduct = await getProduct(itemType, itemId, null, { plan });
   if (await existingEnrollment(req.user.id, itemType, initialProduct.product)) {
     throw httpError(409, 'You already have access to this item.');
   }
@@ -695,7 +736,7 @@ async function checkout(req, res) {
   try {
     await session.withTransaction(async () => {
       // Re-validate eligibility and ordered bundle snapshot atomically inside transaction.
-      verifiedProduct = await getProduct(itemType, itemId, session);
+      verifiedProduct = await getProduct(itemType, itemId, session, { plan });
       if (await existingEnrollment(req.user.id, itemType, verifiedProduct.product, session)) {
         throw httpError(409, 'You already have access to this item.');
       }
@@ -739,6 +780,8 @@ async function checkout(req, res) {
               coupon: couponResult.coupon?._id || null,
               discountAmount,
               status: 'pending',
+              provider: 'free',
+              subscriptionPlan: itemType === 'premium' ? plan : null,
               gatewayInitState: 'local_only',
               gatewaySessionInitialized: false,
               transactionId: tx,
@@ -769,6 +812,8 @@ async function checkout(req, res) {
             amount,
             coupon: couponResult.coupon?._id || null,
             discountAmount,
+            provider: isMockPaymentMode() ? 'mock' : 'sslcommerz',
+            subscriptionPlan: itemType === 'premium' ? plan : null,
             gatewayInitState: 'local_only',
             gatewaySessionInitialized: false,
             transactionId: tx,
@@ -790,6 +835,28 @@ async function checkout(req, res) {
       paymentId: payment._id,
       transactionId: payment.transactionId,
       message: 'Coupon covered the full price; access is active.',
+    });
+  }
+
+  if (isMockPaymentMode()) {
+    await Payment.updateOne(
+      { _id: payment._id, status: 'pending' },
+      {
+        $set: {
+          provider: 'mock',
+          gatewayInitState: 'initialized',
+          gatewaySessionInitialized: true,
+        },
+      }
+    );
+    const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
+    return res.status(201).json({
+      paymentId: payment._id,
+      transactionId: payment.transactionId,
+      amount: payment.amount,
+      currency: payment.currency,
+      provider: 'mock',
+      gatewayUrl: `${clientUrl}/mock-gateway?tranId=${encodeURIComponent(payment.transactionId)}`,
     });
   }
 
@@ -1072,13 +1139,60 @@ function callbackRedirect(res, status, paymentId = '') {
 
 async function successCallback(req, res) {
   const params = readCallbackParams(req);
+  const txId = params.tran_id || params.tranId || '';
+  const maybePayment = txId ? await Payment.findOne({ transactionId: txId }) : null;
+
+  if (maybePayment && maybePayment.provider === 'mock') {
+    if (process.env.NODE_ENV === 'production') {
+      return callbackRedirect(res, 'failed', maybePayment._id);
+    }
+    if (maybePayment.status === 'success') {
+      return callbackRedirect(res, 'success', maybePayment._id);
+    }
+    const amtNum = Number(params.amount);
+    const currencyUpper = String(params.currency || 'BDT').trim().toUpperCase();
+    const isTampered =
+      Boolean(params.tamper) ||
+      !Number.isFinite(amtNum) ||
+      amtNum.toFixed(2) !== Number(maybePayment.amount).toFixed(2) ||
+      currencyUpper !== 'BDT';
+
+    if (isTampered) {
+      await updateFailure(
+        maybePayment,
+        {
+          provider: 'mock',
+          tamper: true,
+          message: 'Mock gateway amount or currency mismatch.',
+          receivedAmount: params.amount,
+        },
+        'failed'
+      );
+      return callbackRedirect(res, 'failed', maybePayment._id);
+    }
+
+    const fulfilled = await finishSuccess(
+      {
+        tran_id: maybePayment.transactionId,
+        val_id: `MOCK-${maybePayment.transactionId}`,
+      },
+      {
+        provider: 'mock',
+        status: 'VALID',
+        tran_id: maybePayment.transactionId,
+        amount: maybePayment.amount,
+        currency: 'BDT',
+        method: params.method || 'bKash',
+      }
+    );
+    return callbackRedirect(res, 'success', fulfilled._id);
+  }
+
   try {
     const payment = await finishSuccess(params);
     return callbackRedirect(res, 'success', payment._id);
   } catch (error) {
-    const payment = params.tran_id
-      ? await Payment.findOne({ transactionId: params.tran_id })
-      : null;
+    const payment = txId ? await Payment.findOne({ transactionId: txId }) : null;
 
     if (error.status === 400 && payment && payment.status === 'pending') {
       const rec = await reconcileWithGateway(payment);
@@ -1109,9 +1223,8 @@ async function successCallback(req, res) {
 
 async function reconcileFailureOrCancel(req, res, targetStatus) {
   const params = readCallbackParams(req);
-  const payment = params.tran_id
-    ? await Payment.findOne({ transactionId: params.tran_id })
-    : null;
+  const txId = params.tran_id || params.tranId || '';
+  const payment = txId ? await Payment.findOne({ transactionId: txId }) : null;
 
   if (!payment) {
     return callbackRedirect(res, targetStatus, '');
@@ -1121,6 +1234,19 @@ async function reconcileFailureOrCancel(req, res, targetStatus) {
   }
   if (payment.status !== 'pending') {
     return callbackRedirect(res, payment.status, payment._id);
+  }
+
+  if (payment.provider === 'mock' && process.env.NODE_ENV !== 'production') {
+    await updateFailure(
+      payment,
+      {
+        provider: 'mock',
+        status: targetStatus,
+        method: params.method || '',
+      },
+      targetStatus
+    );
+    return callbackRedirect(res, targetStatus, payment._id);
   }
 
   const reconciliation = await reconcileWithGateway(payment);
@@ -1278,6 +1404,323 @@ async function receipt(req, res) {
   pdf.end();
 }
 
+function redactGatewayResponse(value) {
+  if (!value || typeof value !== 'object') return value;
+  const secretKeys = /secret|password|passwd|signature|key|token|store_pass/i;
+  const copy = Array.isArray(value) ? [] : {};
+  for (const [key, nested] of Object.entries(value)) {
+    copy[key] = secretKeys.test(key)
+      ? '[REDACTED]'
+      : typeof nested === 'object'
+        ? redactGatewayResponse(nested)
+        : nested;
+  }
+  return copy;
+}
+
+async function paymentStatus(req, res) {
+  const txId = String(req.params.transactionId || '').trim();
+  const payment = await Payment.findOne({ transactionId: txId });
+  if (!payment) {
+    return res.status(404).json({ message: 'Payment transaction not found.' });
+  }
+  if (String(payment.user) !== String(req.user.id) && req.user.role !== 'admin') {
+    return res.status(403).json({ message: 'Forbidden: you cannot inspect this transaction.' });
+  }
+  return res.json({ payment: serializePayment(payment) });
+}
+
+async function mySubscription(req, res) {
+  const now = new Date();
+  const subscription = await Subscription.findOne({
+    user: req.user.id,
+    status: 'active',
+    expiresAt: { $gt: now },
+  })
+    .sort({ expiresAt: -1 })
+    .lean();
+
+  if (!subscription) {
+    return res.json({ isPremium: false, subscription: null });
+  }
+
+  const daysLeft = Math.max(
+    0,
+    Math.ceil((new Date(subscription.expiresAt).getTime() - now.getTime()) / 86400000)
+  );
+  return res.json({
+    isPremium: true,
+    subscription: {
+      ...subscription,
+      plan: subscription.plan || 'monthly',
+      daysLeft,
+    },
+  });
+}
+
+async function instructorSales(req, res) {
+  const [ownedCourses, ownedTracks] = await Promise.all([
+    Course.find({ instructor: req.user.id }).select('_id').lean(),
+    CareerTrack.find({ instructor: req.user.id }).select('_id').lean(),
+  ]);
+
+  const courseIds = ownedCourses.map((c) => c._id);
+  const trackIds = ownedTracks.map((t) => t._id);
+
+  if (courseIds.length === 0 && trackIds.length === 0) {
+    return res.json({
+      summary: { totalSales: 0, thisMonth: 0, numberOfOrders: 0, couponDiscountedOrders: 0 },
+      sales: [],
+      pagination: { page: 1, limit: 10, total: 0, pages: 1 },
+    });
+  }
+
+  const ownershipFilter = {
+    $or: [
+      ...(courseIds.length ? [{ itemType: 'course', itemId: { $in: courseIds } }] : []),
+      ...(trackIds.length ? [{ itemType: 'careerTrack', itemId: { $in: trackIds } }] : []),
+    ],
+  };
+
+  const successFilter = { ...ownershipFilter, status: 'success' };
+  const now = new Date();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+
+  const [paidDocs, couponDiscountedOrders] = await Promise.all([
+    Payment.find(successFilter).select('amount paidAt createdAt').lean(),
+    Payment.countDocuments({ ...successFilter, coupon: { $ne: null } }),
+  ]);
+
+  const totalSales = roundBdt(
+    paidDocs.reduce((sum, p) => sum + Number(p.amount || 0), 0)
+  );
+  const thisMonth = roundBdt(
+    paidDocs
+      .filter((p) => new Date(p.paidAt || p.createdAt) >= monthStart)
+      .reduce((sum, p) => sum + Number(p.amount || 0), 0)
+  );
+
+  const page = Math.max(1, Number(req.query.page || 1) || 1);
+  const limit = Math.min(50, Math.max(1, Number(req.query.limit || 10) || 10));
+  const allowedStatuses = ['success', 'refunded', 'failed', 'cancelled', 'pending'];
+  const listFilter = {
+    ...ownershipFilter,
+    status: allowedStatuses.includes(req.query.status) ? req.query.status : 'success',
+  };
+
+  const [salesDocs, total] = await Promise.all([
+    Payment.find(listFilter)
+      .populate('user', 'name email')
+      .populate('coupon', 'code')
+      .sort({ paidAt: -1, createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+    Payment.countDocuments(listFilter),
+  ]);
+
+  const sales = salesDocs.map((p) => ({
+    ...serializePayment(p),
+    buyer: p.user
+      ? { _id: p.user._id, name: p.user.name || '', email: p.user.email || '' }
+      : null,
+    couponCode: p.coupon?.code || '',
+  }));
+
+  return res.json({
+    summary: {
+      totalSales,
+      thisMonth,
+      numberOfOrders: paidDocs.length,
+      couponDiscountedOrders,
+    },
+    sales,
+    pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
+  });
+}
+
+async function adminListPayments(req, res) {
+  const page = Math.max(1, Number(req.query.page || 1) || 1);
+  const limit = Math.min(50, Math.max(1, Number(req.query.limit || 10) || 10));
+  const filter = {};
+
+  if (['pending', 'success', 'failed', 'cancelled', 'refunded'].includes(req.query.status)) {
+    filter.status = req.query.status;
+  }
+  if (['sslcommerz', 'mock', 'free'].includes(req.query.provider)) {
+    filter.provider = req.query.provider;
+  }
+  if (req.query.search && String(req.query.search).trim()) {
+    const escaped = String(req.query.search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(escaped, 'i');
+    const matchingUsers = await User.find({ $or: [{ email: regex }, { name: regex }] })
+      .select('_id')
+      .lean();
+    filter.$or = [
+      { transactionId: regex },
+      { itemName: regex },
+      ...(matchingUsers.length ? [{ user: { $in: matchingUsers.map((u) => u._id) } }] : []),
+    ];
+  }
+
+  const [docs, total] = await Promise.all([
+    Payment.find(filter)
+      .populate('user', 'name email role')
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+    Payment.countDocuments(filter),
+  ]);
+
+  const payments = docs.map((p) => ({
+    ...serializePayment(p),
+    user: p.user
+      ? { _id: p.user._id, name: p.user.name || '', email: p.user.email || '', role: p.user.role }
+      : null,
+    gatewayResponse: redactGatewayResponse(p.gatewayResponse),
+  }));
+
+  return res.json({
+    payments,
+    pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
+  });
+}
+
+async function adminRefundPayment(req, res) {
+  const reason = String(req.body?.reason || '').trim();
+  if (!reason) {
+    return res.status(400).json({ message: 'A refund reason is required.' });
+  }
+
+  const existing = await Payment.findById(req.params.id);
+  if (!existing) {
+    return res.status(404).json({ message: 'Payment not found.' });
+  }
+  if (existing.status === 'refunded') {
+    const existingLog = await RefundLog.findOne({ payment: existing._id })
+      .sort({ refundedAt: -1 })
+      .lean();
+    return res.json({
+      alreadyRefunded: true,
+      payment: serializePayment(existing),
+      refund: existingLog,
+    });
+  }
+  if (existing.status !== 'success') {
+    return res
+      .status(409)
+      .json({ message: 'Only successful payments can be manually refunded.' });
+  }
+
+  const now = new Date();
+  let updatedPayment;
+  let refundLog;
+
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      const payment = await Payment.findOneAndUpdate(
+        { _id: existing._id, status: 'success' },
+        {
+          $set: {
+            status: 'refunded',
+            gatewayResponse: {
+              ...(typeof existing.gatewayResponse === 'object' && existing.gatewayResponse
+                ? existing.gatewayResponse
+                : {}),
+              manualRefund: {
+                reason,
+                refundedBy: req.user.id,
+                refundedAt: now,
+              },
+            },
+          },
+        },
+        { new: true, session }
+      );
+      if (!payment) {
+        throw httpError(409, 'Payment state changed before refund could be recorded.');
+      }
+      updatedPayment = payment;
+
+      await Enrollment.updateMany(
+        { payment: payment._id, status: { $in: ['active', 'completed'] } },
+        { $set: { status: 'refunded' } },
+        { session }
+      );
+
+      if (payment.itemType === 'premium') {
+        await Subscription.updateMany(
+          { payment: payment._id, status: 'active' },
+          { $set: { status: 'cancelled', expiresAt: now } },
+          { session }
+        );
+
+        const nextActiveSub = await Subscription.findOne({
+          user: payment.user,
+          status: 'active',
+          expiresAt: { $gt: now },
+        })
+          .sort({ expiresAt: -1 })
+          .session(session);
+
+        await User.updateOne(
+          { _id: payment.user },
+          {
+            $set: {
+              subscriptionStatus: nextActiveSub ? 'active' : 'inactive',
+              subscriptionExpiresAt: nextActiveSub ? nextActiveSub.expiresAt : null,
+            },
+          },
+          { session }
+        );
+      }
+
+      if (payment.coupon) {
+        const redeemedUsage = await CouponUsage.findOneAndUpdate(
+          { payment: payment._id, status: 'redeemed' },
+          { $set: { status: 'released' } },
+          { new: true, session }
+        );
+        if (redeemedUsage) {
+          await Coupon.updateOne(
+            { _id: payment.coupon, usageCount: { $gt: 0 } },
+            { $inc: { usageCount: -1 } },
+            { session }
+          );
+          await CouponUserLimit.updateOne(
+            { coupon: payment.coupon, user: redeemedUsage.user, usageCount: { $gt: 0 } },
+            { $inc: { usageCount: -1 } },
+            { session }
+          );
+        }
+      }
+
+      const [createdLog] = await RefundLog.create(
+        [
+          {
+            payment: payment._id,
+            admin: req.user.id,
+            reason,
+            refundedAt: now,
+          },
+        ],
+        { session }
+      );
+      refundLog = createdLog;
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  return res.json({
+    payment: serializePayment(updatedPayment),
+    refund: refundLog,
+    warning: 'Manual refund recorded; no external gateway transfer was executed.',
+  });
+}
+
 module.exports = {
   pricing,
   validateCoupon,
@@ -1289,6 +1732,11 @@ module.exports = {
   myEnrollments,
   myPayments,
   receipt,
+  paymentStatus,
+  mySubscription,
+  instructorSales,
+  adminListPayments,
+  adminRefundPayment,
   expirePendingPayments,
   reconcileExpiredPendingPayments,
 };

@@ -292,6 +292,33 @@ export const api = {
     request('/api/payments/checkout', { ...opts, method: 'POST', body: payload }),
   getMyEnrollments: (opts = {}) => request('/api/payments/enrollments', opts),
   getMyPayments: (opts = {}) => request('/api/payments/mine', opts),
+  getMySubscription: (opts = {}) => request('/api/payments/subscription/me', opts),
+  getPaymentStatus: (transactionId, opts = {}) =>
+    request(`/api/payments/status/${encodeURIComponent(transactionId)}`, opts),
+  getInstructorSales: (params = {}, opts = {}) => {
+    const qs = new URLSearchParams();
+    if (params.page) qs.set('page', String(params.page));
+    if (params.limit) qs.set('limit', String(params.limit));
+    if (params.status) qs.set('status', String(params.status));
+    const query = qs.toString();
+    return request(`/api/payments/sales/mine${query ? `?${query}` : ''}`, opts);
+  },
+  getAdminPayments: (params = {}, opts = {}) => {
+    const qs = new URLSearchParams();
+    if (params.page) qs.set('page', String(params.page));
+    if (params.limit) qs.set('limit', String(params.limit));
+    if (params.status) qs.set('status', String(params.status));
+    if (params.provider) qs.set('provider', String(params.provider));
+    if (params.search) qs.set('search', String(params.search));
+    const query = qs.toString();
+    return request(`/api/payments/admin${query ? `?${query}` : ''}`, opts);
+  },
+  refundAdminPayment: (id, reason, opts = {}) =>
+    request(`/api/payments/admin/${encodeURIComponent(id)}/refund`, {
+      ...opts,
+      method: 'POST',
+      body: { reason },
+    }),
   downloadReceiptBlob: (id, opts = {}) => fetchBlob(`/api/payments/${id}/receipt`, opts),
   getMyCoupons: (opts = {}) => request('/api/coupons/mine', opts),
   createCoupon: (payload, opts = {}) =>
