@@ -205,6 +205,58 @@ export const api = {
   getCVAnalysisById: (analysisId, opts = {}) =>
     request(`/api/cv-analysis/${analysisId}`, opts),
 
+  // Tailored CV Summary & Cover Letter Studio — Module 3 Tier A (/api/tailor)
+  generateTailoredDoc: (payload, opts = {}) =>
+    request('/api/tailor/generate', { ...opts, method: 'POST', body: payload }),
+  listTailoredDocs: (opts = {}) => request('/api/tailor', opts),
+  getTailoredDoc: (id, opts = {}) => request(`/api/tailor/${encodeURIComponent(id)}`, opts),
+  updateTailoredDoc: (id, payload, opts = {}) =>
+    request(`/api/tailor/${encodeURIComponent(id)}`, { ...opts, method: 'PUT', body: payload }),
+  deleteTailoredDoc: (id, opts = {}) =>
+    request(`/api/tailor/${encodeURIComponent(id)}`, { ...opts, method: 'DELETE' }),
+  downloadTailoredDocPdfBlob: (id, opts = {}) =>
+    fetchBlob(`/api/tailor/${encodeURIComponent(id)}/pdf`, opts),
+
+  // Anonymized Candidate Search & Hiring Pipeline — Module 3 Tier B (/api/hiring)
+  searchAnonymizedCandidates: (params = {}, opts = {}) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value).trim() !== '') {
+        query.set(key, String(value).trim());
+      }
+    });
+    const qs = query.toString();
+    return request(`/api/hiring/candidates${qs ? `?${qs}` : ''}`, opts);
+  },
+  getHiringPipeline: (stage = '', opts = {}) =>
+    request(`/api/hiring/pipeline${stage ? `?stage=${encodeURIComponent(stage)}` : ''}`, opts),
+  shortlistCandidate: (payload, opts = {}) =>
+    request('/api/hiring/shortlist', { ...opts, method: 'POST', body: payload }),
+  sendInterviewInvite: (pipelineId, payload, opts = {}) =>
+    request(`/api/hiring/pipeline/${encodeURIComponent(pipelineId)}/invite`, {
+      ...opts,
+      method: 'POST',
+      body: payload,
+    }),
+  recordHiringOutcome: (pipelineId, payload, opts = {}) =>
+    request(`/api/hiring/pipeline/${encodeURIComponent(pipelineId)}/outcome`, {
+      ...opts,
+      method: 'PATCH',
+      body: payload,
+    }),
+  removeFromPipeline: (pipelineId, opts = {}) =>
+    request(`/api/hiring/pipeline/${encodeURIComponent(pipelineId)}`, {
+      ...opts,
+      method: 'DELETE',
+    }),
+  getMyInterviewInvites: (opts = {}) => request('/api/hiring/my-invites', opts),
+  respondToInterviewInvite: (inviteId, decision, opts = {}) =>
+    request(`/api/hiring/my-invites/${encodeURIComponent(inviteId)}/respond`, {
+      ...opts,
+      method: 'PATCH',
+      body: { decision },
+    }),
+
   // Discussions / Community Forum
   getDiscussionMeta: (opts = {}) => request('/api/discussions/meta', opts),
   resetDiscussionDemo: (opts = {}) =>

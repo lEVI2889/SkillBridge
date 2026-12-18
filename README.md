@@ -15,3 +15,8 @@ See `INSTRUCTIONS.md` for the project setup.
 
 - **AI CV Analyzer** (`/cv` → **AI CV Analyzer** tab) — OpenAI CV scoring (English & Bangla), breakdown, line-by-line suggestions, score history across versions, suggested skill links (`/skills/:slug`), and Free vs. Premium limits.
 - **Adzuna Job Import** (`/` `#jobs`) — Imported Adzuna listings alongside recruiter posts.
+
+## Module 3 Demo (Member 1)
+
+- **Job-Tailored CV & Cover Letter Studio** (`/cv` → **Tailor & Cover Letter (M3)** tab) — Select any open job, generate tailored CV summary, rewritten bullet points, and cover letter via OpenAI, edit/save/delete, and export as PDF.
+- **Anonymized Talent Search & Hiring Pipeline** (`/recruiter/candidates` & `/cv` → **Interview Invites (M3)** tab) — Recruiters search anonymized candidates (`Candidate #XXXXXX`) ranked by match % and filtered by verified skills & assessment scores, shortlist, send interview invites, unlock candidate contact info only after candidate acceptance, and record interviewed/hired outcomes.
