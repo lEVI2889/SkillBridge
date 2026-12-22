@@ -120,6 +120,12 @@ export function HomepageNavbar({
           >
             Forum
           </Link>
+          <Link
+            to="/mentorship"
+            className="whitespace-nowrap font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
+          >
+            Mentorship
+          </Link>
           {authUser?.role === 'learner' && (
             <Link
               to="/skill-gap"
@@ -307,6 +313,13 @@ export function HomepageNavbar({
             >
               Forum
             </Link>
+            <Link
+              to="/mentorship"
+              onClick={() => setMobileMenuOpen(false)}
+              className="py-1 font-label text-label-lg text-coral-accent"
+            >
+              Mentorship
+            </Link>
             {authUser?.role === 'learner' && (
               <Link
                 to="/skill-gap"
@@ -389,6 +402,7 @@ const BASE_WORKSPACE_TABS = [
   { to: '/courses', label: 'Courses', mobileLabel: 'Courses', status: 'live' },
   { to: '/tracks', label: 'Tracks', mobileLabel: 'Tracks', status: 'live' },
   { to: '/forum', label: 'Forum', mobileLabel: 'Forum', status: 'live' },
+  { to: '/mentorship', label: 'Mentorship', mobileLabel: 'Mentors', status: 'live' },
   { to: '/verify', label: 'Verify', mobileLabel: 'Verify', status: 'live' },
 ];
 
@@ -484,6 +498,9 @@ function getWorkspaceTabs(authUser) {
 function isTabActive(pathname, tabTo) {
   if (tabTo === '/forum') {
     return pathname === '/forum' || pathname.startsWith('/forum/');
+  }
+  if (tabTo === '/mentorship') {
+    return pathname === '/mentorship' || pathname.startsWith('/mentorship/');
   }
   if (tabTo === '/courses') {
     return pathname === '/courses' || pathname.startsWith('/courses/');
@@ -635,7 +652,7 @@ export function WorkspaceNavbar({
             </button>
           )}
 
-<button
+          <button
             type="button"
             onClick={onToggleTheme}
             aria-label="Toggle light and dark theme"

@@ -33,6 +33,8 @@ import InstructorAssessmentPage from './pages/courses/InstructorAssessmentPage';
 import CertificateVerifyPage from './pages/courses/CertificateVerifyPage';
 import PublicProfilePage from './pages/courses/PublicProfilePage';
 import ProfileSettingsPage from './pages/courses/ProfileSettingsPage';
+import MentorshipPage from './pages/MentorshipPage';
+import MentorSetupPage from './pages/MentorSetupPage';
 
 function AppShell() {
   const location = useLocation();
@@ -404,6 +406,29 @@ function AppShell() {
           }
         />
         <Route path="/profile/:slug" element={<PublicProfilePage />} />
+        {/* Tier B (Member 4): Mentorship & Google Calendar */}
+        <Route
+          path="/mentorship"
+          element={
+            <MentorshipPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
+        <Route
+          path="/mentorship/setup"
+          element={
+            <MentorSetupPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
 
