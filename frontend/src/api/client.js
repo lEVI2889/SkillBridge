@@ -376,4 +376,68 @@ export const api = {
       `/api/reports/admin/${encodeURIComponent(targetType)}/${encodeURIComponent(targetId)}`,
       { ...opts, method: 'PATCH', body: payload }
     ),
+// Tier A (Member 4): Learning Progress & Notes (/api/learning)
+  getMyLearning: (opts = {}) => request('/api/learning/my-courses', opts),
+  getCourseLearningState: (courseId, opts = {}) =>
+    request(`/api/learning/courses/${encodeURIComponent(courseId)}`, opts),
+  updateLessonProgress: (courseId, lessonId, payload, opts = {}) =>
+    request(
+      `/api/learning/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}`,
+      { ...opts, method: 'PUT', body: payload }
+    ),
+  addLessonNote: (courseId, lessonId, payload, opts = {}) =>
+    request(
+      `/api/learning/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/notes`,
+      { ...opts, method: 'POST', body: payload }
+    ),
+  updateLessonNote: (courseId, lessonId, noteId, payload, opts = {}) =>
+    request(
+      `/api/learning/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/notes/${encodeURIComponent(noteId)}`,
+      { ...opts, method: 'PUT', body: payload }
+    ),
+  deleteLessonNote: (courseId, lessonId, noteId, opts = {}) =>
+    request(
+      `/api/learning/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/notes/${encodeURIComponent(noteId)}`,
+      { ...opts, method: 'DELETE' }
+    ),
+
+  // Tier A (Member 4): Timed Skill Assessments (/api/assessments)
+  getManagedAssessment: (courseId, opts = {}) =>
+    request(`/api/assessments/course/${encodeURIComponent(courseId)}/manage`, opts),
+  upsertManagedAssessment: (courseId, payload, opts = {}) =>
+    request(`/api/assessments/course/${encodeURIComponent(courseId)}/manage`, {
+      ...opts,
+      method: 'PUT',
+      body: payload,
+    }),
+  getAssessmentSummary: (courseId, opts = {}) =>
+    request(`/api/assessments/course/${encodeURIComponent(courseId)}`, opts),
+  startAssessmentAttempt: (courseId, opts = {}) =>
+    request(`/api/assessments/course/${encodeURIComponent(courseId)}/start`, {
+      ...opts,
+      method: 'POST',
+    }),
+  submitAssessmentAttempt: (attemptId, answers, opts = {}) =>
+    request(`/api/assessments/attempts/${encodeURIComponent(attemptId)}/submit`, {
+      ...opts,
+      method: 'POST',
+      body: { answers },
+    }),
+
+  // Tier A (Member 4): Certificates & Public Verification (/api/certificates)
+  getMyCertificates: (opts = {}) => request('/api/certificates/mine', opts),
+  verifyCertificate: (code, opts = {}) =>
+    request(`/api/certificates/${encodeURIComponent(code)}/verify`, opts),
+  getCertificatePdfBlob: (code, inline = false, opts = {}) =>
+    fetchBlob(
+      `/api/certificates/${encodeURIComponent(code)}/pdf${inline ? '?inline=1' : ''}`,
+      opts
+    ),
+
+  // Tier A (Member 4): Public Profiles & Verified Skills (/api/profiles)
+  getMyProfile: (opts = {}) => request('/api/profiles/me', opts),
+  updateMyProfile: (payload, opts = {}) =>
+    request('/api/profiles/me', { ...opts, method: 'PUT', body: payload }),
+  getPublicProfile: (slug, opts = {}) =>
+    request(`/api/profiles/${encodeURIComponent(slug)}`, opts),
 };

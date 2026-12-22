@@ -41,14 +41,14 @@ export function HomepageNavbar({
       className={`fixed top-0 left-0 right-0 z-50 transition-colors duration-theme-switch ${headerSurfaceClasses}`}
     >
       {/* Desktop Header */}
-      <div className="hidden md:flex max-w-[1200px] mx-auto px-6 h-20 items-center justify-between gap-6">
+      <div className="hidden md:flex max-w-[1200px] mx-auto px-6 h-20 items-center justify-between gap-4">
         <a
           href="#top"
           onClick={(e) => {
             e.preventDefault();
             handleLinkClick('top');
           }}
-          className="flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-teal rounded"
+          className="flex items-center gap-2.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-teal rounded"
         >
           <span className="inline-flex items-center justify-center w-9 h-9 rounded bg-electric-teal text-light-on-secondary">
             <GraduationCap className="w-5 h-5" aria-hidden="true" />
@@ -56,14 +56,17 @@ export function HomepageNavbar({
           <span className="font-headline text-title-lg tracking-tight">SkillBridge</span>
         </a>
 
-        <nav aria-label="Primary" className="flex items-center gap-8">
+        <nav
+          aria-label="Primary"
+          className="flex items-center gap-4 lg:gap-5 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
           <a
             href="#jobs"
             onClick={(e) => {
               e.preventDefault();
               handleLinkClick('jobs');
             }}
-            className="font-label text-label-lg hover:text-coral-accent transition-colors duration-state-change"
+            className="whitespace-nowrap font-label text-label-lg hover:text-coral-accent transition-colors duration-state-change"
           >
             Jobs
           </a>
@@ -73,7 +76,7 @@ export function HomepageNavbar({
               e.preventDefault();
               handleLinkClick('courses');
             }}
-            className="font-label text-label-lg hover:text-coral-accent transition-colors duration-state-change"
+            className="whitespace-nowrap font-label text-label-lg hover:text-coral-accent transition-colors duration-state-change"
           >
             Courses
           </a>
@@ -83,59 +86,73 @@ export function HomepageNavbar({
               e.preventDefault();
               handleLinkClick('community');
             }}
-            className="font-label text-label-lg hover:text-coral-accent transition-colors duration-state-change"
+            className="whitespace-nowrap font-label text-label-lg hover:text-coral-accent transition-colors duration-state-change"
           >
             Community
           </a>
           <Link
             to="/jobs"
-            className="font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
+            className="whitespace-nowrap font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
           >
             Browse Jobs
           </Link>
           <Link
             to="/courses"
-            className="font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
+            className="whitespace-nowrap font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
           >
             Course Catalog
           </Link>
           <Link
             to="/recruiter/jobs"
-            className="font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
+            className="whitespace-nowrap font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
           >
             Recruiter Workspace
           </Link>
           <Link
             to="/cv"
-            className="font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
+            className="whitespace-nowrap font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
           >
             CV Manager
           </Link>
           <Link
             to="/forum"
-            className="font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
+            className="whitespace-nowrap font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
           >
             Forum
           </Link>
           {authUser?.role === 'learner' && (
             <Link
               to="/skill-gap"
-              className="font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
+              className="whitespace-nowrap font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
             >
               Skill Gap
+            </Link>
+          )}
+          <Link
+            to="/verify"
+            className="whitespace-nowrap font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
+          >
+            Verify
+          </Link>
+          {authUser && (
+            <Link
+              to="/profile"
+              className="whitespace-nowrap font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
+            >
+              Profile
             </Link>
           )}
           {authUser?.role === 'admin' && (
             <Link
               to="/admin/reports"
-              className="font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
+              className="whitespace-nowrap font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
             >
               Reports
             </Link>
           )}
         </nav>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 shrink-0">
           <button
             type="button"
             onClick={onToggleMotion}
@@ -299,6 +316,22 @@ export function HomepageNavbar({
                 Skill Gap
               </Link>
             )}
+            <Link
+              to="/verify"
+              onClick={() => setMobileMenuOpen(false)}
+              className="py-1 font-label text-label-lg text-coral-accent"
+            >
+              Verify Certificate
+            </Link>
+            {authUser && (
+              <Link
+                to="/profile"
+                onClick={() => setMobileMenuOpen(false)}
+                className="py-1 font-label text-label-lg text-coral-accent"
+              >
+                My Profile
+              </Link>
+            )}
             {authUser?.role === 'admin' && (
               <Link
                 to="/admin/reports"
@@ -356,6 +389,7 @@ const BASE_WORKSPACE_TABS = [
   { to: '/courses', label: 'Courses', mobileLabel: 'Courses', status: 'live' },
   { to: '/tracks', label: 'Tracks', mobileLabel: 'Tracks', status: 'live' },
   { to: '/forum', label: 'Forum', mobileLabel: 'Forum', status: 'live' },
+  { to: '/verify', label: 'Verify', mobileLabel: 'Verify', status: 'live' },
 ];
 
 function getWorkspaceTabs(authUser) {
@@ -436,6 +470,14 @@ function getWorkspaceTabs(authUser) {
       }
     );
   }
+  if (authUser) {
+    tabs.push({
+      to: '/profile',
+      label: 'Profile',
+      mobileLabel: 'Profile',
+      status: 'live',
+    });
+  }
   return tabs;
 }
 
@@ -448,6 +490,12 @@ function isTabActive(pathname, tabTo) {
   }
   if (tabTo === '/tracks') {
     return pathname === '/tracks' || pathname.startsWith('/tracks/');
+  }
+  if (tabTo === '/verify') {
+    return pathname === '/verify' || pathname.startsWith('/verify/');
+  }
+  if (tabTo === '/profile') {
+    return pathname === '/profile' || pathname.startsWith('/profile/');
   }
   if (tabTo === '/instructor/courses') {
     return pathname === '/instructor/courses' || pathname.startsWith('/instructor/courses/');
@@ -587,7 +635,7 @@ export function WorkspaceNavbar({
             </button>
           )}
 
-          <button
+<button
             type="button"
             onClick={onToggleTheme}
             aria-label="Toggle light and dark theme"

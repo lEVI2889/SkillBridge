@@ -28,6 +28,11 @@ import MockGatewayPage from './pages/courses/MockGatewayPage';
 import PaymentResultPage from './pages/courses/PaymentResultPage';
 import PaymentsPage from './pages/courses/PaymentsPage';
 import PremiumPage from './pages/courses/PremiumPage';
+import CourseAssessmentPage from './pages/courses/CourseAssessmentPage';
+import InstructorAssessmentPage from './pages/courses/InstructorAssessmentPage';
+import CertificateVerifyPage from './pages/courses/CertificateVerifyPage';
+import PublicProfilePage from './pages/courses/PublicProfilePage';
+import ProfileSettingsPage from './pages/courses/ProfileSettingsPage';
 
 function AppShell() {
   const location = useLocation();
@@ -379,6 +384,26 @@ function AppShell() {
             />
           }
         />
+        {/* Tier A (Member 4): Assessments, Certificates & Public Profiles */}
+        <Route path="/courses/:id/assessment" element={<CourseAssessmentPage auth={auth} />} />
+        <Route
+          path="/instructor/courses/:id/assessment"
+          element={<InstructorAssessmentPage auth={auth} />}
+        />
+        <Route path="/verify" element={<CertificateVerifyPage />} />
+        <Route path="/verify/:code" element={<CertificateVerifyPage />} />
+        <Route
+          path="/profile"
+          element={
+            <ProfileSettingsPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
+        <Route path="/profile/:slug" element={<PublicProfilePage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
 

@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import {
   AlertCircle,
   BookOpen,
+  ClipboardCheck,
   ExternalLink,
   Pencil,
   Plus,
@@ -370,6 +371,16 @@ export default function InstructorCoursesPage({
                         >
                           <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>{course.status === 'draft' ? 'Resume Draft' : 'Edit'}</span>
+                        </Link>
+                      )}
+
+                      {course.status !== 'archived' && (
+                        <Link
+                          to={`/instructor/courses/${course._id}/assessment`}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-teal-500/70 font-label text-label-sm text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/30"
+                        >
+                          <ClipboardCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Assessment</span>
                         </Link>
                       )}
 
