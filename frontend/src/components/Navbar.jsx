@@ -571,23 +571,78 @@ export function WorkspaceNavbar({
   return (
     <header className="sticky top-0 z-40 bg-light-surface dark:bg-dark-surface border-b border-light-outline-variant dark:border-dark-outline-variant transition-colors duration-theme-switch">
       {/* Desktop Workspace Header */}
-      <div className="hidden md:flex max-w-[1200px] mx-auto px-6 h-16 items-center justify-between gap-4">
-        <button
-          type="button"
-          onClick={() => navigate('/')}
-          className="flex items-center gap-2.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-teal rounded"
-        >
-          <span className="inline-flex items-center justify-center w-8 h-8 rounded bg-electric-teal text-light-on-secondary">
-            <GraduationCap className="w-[18px] h-[18px]" aria-hidden="true" />
-          </span>
-          <span className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
-            SkillBridge
-          </span>
-        </button>
+      <div className="hidden md:flex flex-col max-w-[1200px] mx-auto px-6">
+        <div className="h-14 flex items-center justify-between gap-4">
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="flex items-center gap-2.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-teal rounded"
+          >
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded bg-electric-teal text-light-on-secondary">
+              <GraduationCap className="w-[18px] h-[18px]" aria-hidden="true" />
+            </span>
+            <span className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+              SkillBridge
+            </span>
+          </button>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            {devPersonas.length > 0 && (
+              <>
+                <label
+                  htmlFor="desktop-dev-persona-switcher"
+                  className="hidden lg:inline font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant uppercase tracking-wide"
+                >
+                  Dev Auth
+                </label>
+                <select
+                  id="desktop-dev-persona-switcher"
+                  aria-label="Dev auth sign-in switcher"
+                  value={authUser?.id || ''}
+                  onChange={handlePersonaChange}
+                  className="max-w-[260px] truncate rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface font-label text-label-md px-3 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-teal"
+                >
+                  <option value="">Signed out (select persona)</option>
+                  {devPersonas.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.role})
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
+
+            {authUser && (
+              <button
+                type="button"
+                onClick={onSignOut}
+                aria-label="Sign out"
+                title="Sign out"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md"
+              >
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden lg:inline">Sign out</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label="Toggle light and dark theme"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface"
+            >
+              {isDark ? (
+                <Sun className="w-[18px] h-[18px]" aria-hidden="true" />
+              ) : (
+                <Moon className="w-[18px] h-[18px]" aria-hidden="true" />
+              )}
+            </button>
+          </div>
+        </div>
 
         <nav
           aria-label="Workspace navigation"
-          className="flex items-center gap-0.5 lg:gap-1 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="flex flex-wrap items-center gap-1 py-2 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60"
         >
           {workspaceTabs.map((tab) => {
             const isActive = isTabActive(location.pathname, tab.to);
@@ -598,8 +653,8 @@ export function WorkspaceNavbar({
                 aria-current={isActive ? 'page' : undefined}
                 className={
                   isActive
-                    ? 'inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1.5 rounded bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container font-label text-label-md'
-                    : 'inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1.5 rounded font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high'
+                    ? 'inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 rounded bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container font-label text-label-md'
+                    : 'inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 rounded font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high'
                 }
               >
                 <span>{tab.label}</span>
@@ -612,59 +667,6 @@ export function WorkspaceNavbar({
             );
           })}
         </nav>
-
-        <div className="flex items-center gap-2.5 shrink-0">
-          {devPersonas.length > 0 && (
-            <>
-              <label
-                htmlFor="desktop-dev-persona-switcher"
-                className="hidden lg:inline font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant uppercase tracking-wide"
-              >
-                Dev Auth
-              </label>
-              <select
-                id="desktop-dev-persona-switcher"
-                aria-label="Dev auth sign-in switcher"
-                value={authUser?.id || ''}
-                onChange={handlePersonaChange}
-                className="rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface font-label text-label-md px-3 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-teal"
-              >
-                <option value="">Signed out (select persona)</option>
-                {devPersonas.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.role})
-                  </option>
-                ))}
-              </select>
-            </>
-          )}
-
-          {authUser && (
-            <button
-              type="button"
-              onClick={onSignOut}
-              aria-label="Sign out"
-              title="Sign out"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md"
-            >
-              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden lg:inline">Sign out</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-label="Toggle light and dark theme"
-            className="inline-flex items-center justify-center w-9 h-9 rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface"
-          >
-            {isDark ? (
-              <Sun className="w-[18px] h-[18px]" aria-hidden="true" />
-            ) : (
-              <Moon className="w-[18px] h-[18px]" aria-hidden="true" />
-            )}
-          </button>
-        </div>
       </div>
 
       {/* Mobile Workspace Header */}
