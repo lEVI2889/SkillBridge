@@ -29,9 +29,22 @@ export default function CourseDetailPage({ auth: authProp }) {
     setLoading(true);
     setError('');
     try {
-      const res = await api.getPublishedCourse(id, { signal: controller.signal });
+      const res = await api.getCatalogCourse(id, { signal: controller.signal });
       if (controller.signal.aborted) return;
-      setLoadedCourseState({ courseId: id, course: res.course || null });
+      const detailCourse = res.course
+        ? {
+            ...res.course,
+            sections: (res.curriculum || []).map((section) => ({
+              ...section,
+              lessons: (section.lessons || []).filter(
+                (lesson) => lesson.isPreview || res.course.enrolled
+              ),
+            })),
+            curriculum: res.curriculum || [],
+            previewOnly: res.previewOnly,
+          }
+        : null;
+      setLoadedCourseState({ courseId: id, course: detailCourse });
     } catch (err) {
       if (err.name === 'AbortError' || controller.signal.aborted) return;
       setError(err.message || 'Could not load course details.');
@@ -106,6 +119,18 @@ export default function CourseDetailPage({ auth: authProp }) {
               <span className="font-mono text-title-sm text-coral-accent dark:text-dark-primary">
                 {formatBdtPrice(course.price, course.isFree)}
               </span>
+              {course.rating?.count > 0 && (
+                <>
+                  <span className="font-label text-label-sm">
+                    ★ {course.rating.averageRating} · {course.rating.count} reviews
+                  </span>
+                  {course.rating.isDemo && (
+                    <span className="rounded bg-amber-100 px-1.5 py-0.5 font-label text-[10px] text-amber-900">
+                      Sample data
+                    </span>
+                  )}
+                </>
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -203,9 +228,10 @@ export default function CourseDetailPage({ auth: authProp }) {
 
             <Link
               to={`/checkout?type=course&id=${course._id}`}
+              hidden={course.enrolled}
               className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded bg-light-secondary dark:bg-dark-primary text-light-on-secondary dark:text-dark-on-primary font-label text-label-lg hover:opacity-90"
             >
-              <span>{course.isFree ? 'Enroll for Free' : `Buy Course · ${formatBdtPrice(course.price, course.isFree)}`}</span>
+              <span>{course.enrolled ? 'Continue Course' : course.isFree ? 'Enroll for Free' : `Buy Course · ${formatBdtPrice(course.price, course.isFree)}`}</span>
             </Link>
 
             <Link
@@ -213,7 +239,7 @@ export default function CourseDetailPage({ auth: authProp }) {
               className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md text-light-on-surface dark:text-dark-on-surface hover:border-coral-accent/60"
             >
               <BookOpen className="w-4 h-4" aria-hidden="true" />
-              <span>Open Course Player</span>
+              <span>{course.enrolled ? 'Continue Course' : 'Open Free Preview'}</span>
             </Link>
 
             <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">

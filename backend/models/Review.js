@@ -58,6 +58,10 @@ const reviewSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    isDemo: {
+      type: Boolean,
+      default: false,
+    },
     rating: {
       type: Number,
       required: [true, 'Rating is required'],

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, CheckCircle2, Copy, ShieldAlert, XCircle } from 'lucide-react';
 import { api } from '../../api/client';
 import { LocalDevAuthBar } from '../../components/LocalDevAuthBar';
@@ -13,39 +13,81 @@ export default function MockGatewayPage({
   onSignOut,
 }) {
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const tranId = searchParams.get('tranId') || '';
 
-  const [method, setMethod] = useState('bKash');
+  const [method, setMethod] = useState('Card');
   const [payment, setPayment] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [providerAllowed, setProviderAllowed] = useState(false);
 
   useEffect(() => {
-    if (import.meta.env.PROD || !tranId) {
-      setLoading(false);
-      return;
+    if (import.meta.env.PROD) {
+      navigate('/courses', { replace: true });
+      return undefined;
     }
     const controller = new AbortController();
     setLoading(true);
-    setError('');
-    api
-      .getPaymentStatus(tranId, { signal: controller.signal, token: auth?.token })
-      .then((res) => {
-        if (!controller.signal.aborted) setPayment(res.payment || null);
+    api.getPaymentPricing({ signal: controller.signal })
+      .then((pricing) => {
+        if (controller.signal.aborted) return;
+        if (pricing.mode !== 'mock') {
+          navigate('/courses', { replace: true });
+          return;
+        }
+        setProviderAllowed(true);
+        if (!tranId) {
+          setLoading(false);
+          return;
+        }
+        api.getPaymentStatus(tranId, { signal: controller.signal, token: auth?.token })
+          .then((res) => {
+            if (!controller.signal.aborted) setPayment(res.payment || null);
+          })
+          .catch((err) => {
+            if (err?.name !== 'AbortError') setError(err.message || 'Could not load transaction details.');
+          })
+          .finally(() => {
+            if (!controller.signal.aborted) setLoading(false);
+          });
       })
       .catch((err) => {
-        if (err?.name === 'AbortError') return;
-        setError(err.message || 'Could not load transaction details.');
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (err?.name !== 'AbortError') {
+          setError(err.message || 'Could not load payment settings.');
+          setLoading(false);
+        }
       });
     return () => controller.abort();
-  }, [tranId, auth?.token]);
+  }, [tranId, auth?.token, navigate]);
+
+  if (import.meta.env.PROD) {
+    return (
+      <main className="max-w-[700px] mx-auto px-4 py-12">
+        <div className="rounded-md border border-error/50 bg-light-error-container p-6 text-light-on-error-container">
+          This card checkout is unavailable in this environment.
+        </div>
+      </main>
+    );
+  }
+
+  if (!providerAllowed && !error) {
+    return <main className="max-w-[760px] mx-auto px-4 py-12" aria-label="Loading payment settings" />;
+  }
+
+  if (!providerAllowed && error) {
+    return (
+      <main className="max-w-[760px] mx-auto px-4 py-12">
+        <p role="alert" className="rounded border border-error/50 bg-light-error-container px-4 py-3 text-light-on-error-container">
+          {error}
+        </p>
+      </main>
+    );
+  }
 
   function triggerCallback(type) {
     if (import.meta.env.PROD) {
-      setError('Mock payments are disabled in production.');
+      setError('This card checkout is unavailable in this environment.');
       return;
     }
     if (!payment) return;
@@ -66,16 +108,6 @@ export default function MockGatewayPage({
 
     window.location.assign(
       `${API_BASE}/api/payments/callback/${endpoint}?${new URLSearchParams(query).toString()}`
-    );
-  }
-
-  if (import.meta.env.PROD) {
-    return (
-      <main className="max-w-[700px] mx-auto px-4 py-12">
-        <div className="rounded-md border border-error/50 bg-light-error-container p-6 text-light-on-error-container">
-          Mock payments are disabled in production.
-        </div>
-      </main>
     );
   }
 
@@ -104,10 +136,10 @@ export default function MockGatewayPage({
       <section className="rounded-md border border-warning/40 bg-light-surface-container-lowest dark:bg-dark-surface-container p-6 flex flex-col gap-5">
         <div>
           <p className="font-label text-label-sm uppercase tracking-wide text-warning dark:text-amber-300">
-            Simulated SSLCommerz Checkout (Dev Only)
+            Explicit local card test simulation
           </p>
           <h1 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface mt-1">
-            Mock Payment Gateway
+            Local Test Card Payment
           </h1>
           <p className="font-mono text-label-sm text-light-on-surface-variant break-all mt-1">
             Transaction ID: {tranId || 'Missing'}
@@ -151,8 +183,6 @@ export default function MockGatewayPage({
                 onChange={(e) => setMethod(e.target.value)}
                 className="rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface px-3 py-2 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
               >
-                <option value="bKash">bKash</option>
-                <option value="Nagad">Nagad</option>
                 <option value="Card">Visa / Mastercard</option>
               </select>
             </label>

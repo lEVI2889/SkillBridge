@@ -15,6 +15,7 @@ const enrollmentSchema = new mongoose.Schema(
     enrolledAt: { type: Date, default: Date.now },
     completedAt: { type: Date, default: null },
     progressPercent: { type: Number, min: 0, max: 100, default: 0 },
+    demo: { type: Boolean, default: false, index: true },
   },
   { timestamps: true }
 );

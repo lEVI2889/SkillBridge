@@ -274,6 +274,27 @@ export const api = {
 
   // Career Tracks (/api/tracks)
   listPublishedTracks: (opts = {}) => request('/api/tracks', opts),
+  listCatalogCourses: (params = {}, opts = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== '' && value !== null) qs.set(key, Array.isArray(value) ? value.join(',') : String(value));
+    });
+    return request(`/api/catalog/courses${qs.size ? `?${qs}` : ''}`, opts);
+  },
+  listCatalogTracks: (params = {}, opts = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== '' && value !== null) qs.set(key, String(value));
+    });
+    return request(`/api/catalog/tracks${qs.size ? `?${qs}` : ''}`, opts);
+  },
+  getCatalogRecommendations: (opts = {}) => request('/api/catalog/recommendations', opts),
+  getCatalogCourse: (id, opts = {}) =>
+    request(`/api/catalog/courses/${encodeURIComponent(id)}`, opts),
+  getCatalogTrack: (id, opts = {}) =>
+    request(`/api/catalog/tracks/${encodeURIComponent(id)}`, opts),
+  getTrackReadiness: (id, opts = {}) =>
+    request(`/api/tracks/${encodeURIComponent(id)}/readiness`, opts),
   getMyTracks: (opts = {}) => request('/api/tracks/mine', opts),
   createTrack: (payload, opts = {}) =>
     request('/api/tracks', { ...opts, method: 'POST', body: payload }),
@@ -291,10 +312,20 @@ export const api = {
   checkout: (payload, opts = {}) =>
     request('/api/payments/checkout', { ...opts, method: 'POST', body: payload }),
   getMyEnrollments: (opts = {}) => request('/api/payments/enrollments', opts),
+  completeMyCourse: (courseId, opts = {}) =>
+    request(`/api/payments/enrollments/${encodeURIComponent(courseId)}/complete`, {
+      ...opts,
+      method: 'POST',
+    }),
   getMyPayments: (opts = {}) => request('/api/payments/mine', opts),
   getMySubscription: (opts = {}) => request('/api/payments/subscription/me', opts),
   getPaymentStatus: (transactionId, opts = {}) =>
     request(`/api/payments/status/${encodeURIComponent(transactionId)}`, opts),
+  cancelStripeCheckout: (transactionId, opts = {}) =>
+    request(`/api/payments/stripe/cancel/${encodeURIComponent(transactionId)}`, {
+      ...opts,
+      method: 'POST',
+    }),
   getInstructorSales: (params = {}, opts = {}) => {
     const qs = new URLSearchParams();
     if (params.page) qs.set('page', String(params.page));
@@ -303,6 +334,51 @@ export const api = {
     const query = qs.toString();
     return request(`/api/payments/sales/mine${query ? `?${query}` : ''}`, opts);
   },
+  getOutcomes: (params = {}, opts = {}) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== '') query.set(key, String(value));
+    });
+    return request(`/api/dashboard/outcomes${query.size ? `?${query}` : ''}`, opts);
+  },
+  recordEmploymentOutcome: (payload, opts = {}) =>
+    request('/api/dashboard/outcomes/employment', { ...opts, method: 'POST', body: payload }),
+  getMyEarnings: (params = {}, opts = {}) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== '') query.set(key, String(value));
+    });
+    return request(`/api/earnings/mine${query.size ? `?${query}` : ''}`, opts);
+  },
+  getEarningsSummary: (scope = 'real', opts = {}) =>
+    request(`/api/earnings/summary?scope=${encodeURIComponent(scope)}`, opts),
+  getMyPayouts: (scope = 'real', opts = {}) =>
+    request(`/api/payouts/mine?scope=${encodeURIComponent(scope)}`, opts),
+  createPayout: (payload, opts = {}) =>
+    request('/api/payouts', { ...opts, method: 'POST', body: payload }),
+  cancelPayout: (id, opts = {}) =>
+    request(`/api/payouts/${encodeURIComponent(id)}/cancel`, { ...opts, method: 'POST' }),
+  getAdminPayouts: (params = {}, opts = {}) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== '') query.set(key, String(value));
+    });
+    return request(`/api/admin/payouts${query.size ? `?${query}` : ''}`, opts);
+  },
+  approvePayout: (id, opts = {}) =>
+    request(`/api/admin/payouts/${encodeURIComponent(id)}/approve`, { ...opts, method: 'POST' }),
+  rejectPayout: (id, reason, opts = {}) =>
+    request(`/api/admin/payouts/${encodeURIComponent(id)}/reject`, {
+      ...opts,
+      method: 'POST',
+      body: { reason },
+    }),
+  markPayoutPaid: (id, payoutReference, opts = {}) =>
+    request(`/api/admin/payouts/${encodeURIComponent(id)}/mark-paid`, {
+      ...opts,
+      method: 'POST',
+      body: { payoutReference },
+    }),
   getAdminPayments: (params = {}, opts = {}) => {
     const qs = new URLSearchParams();
     if (params.page) qs.set('page', String(params.page));
@@ -327,6 +403,19 @@ export const api = {
     request(`/api/coupons/${id}`, { ...opts, method: 'PUT', body: payload }),
   deleteCoupon: (id, opts = {}) =>
     request(`/api/coupons/${id}`, { ...opts, method: 'DELETE' }),
+  getAdminCoupons: (params = {}, opts = {}) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== '') query.set(key, String(value));
+    });
+    return request(`/api/coupons/admin${query.size ? `?${query}` : ''}`, opts);
+  },
+  createPlatformCoupon: (payload, opts = {}) =>
+    request('/api/coupons/admin', { ...opts, method: 'POST', body: payload }),
+  updatePlatformCoupon: (id, payload, opts = {}) =>
+    request(`/api/coupons/admin/${encodeURIComponent(id)}`, { ...opts, method: 'PUT', body: payload }),
+  deletePlatformCoupon: (id, opts = {}) =>
+    request(`/api/coupons/admin/${encodeURIComponent(id)}`, { ...opts, method: 'DELETE' }),
 
 
 

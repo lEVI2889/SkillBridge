@@ -16,6 +16,7 @@ export default function CareerTracksPage({ auth }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [targetRole, setTargetRole] = useState('');
   const abortRef = useRef(null);
 
   const loadTracks = useCallback(async () => {
@@ -26,7 +27,9 @@ export default function CareerTracksPage({ auth }) {
     setLoading(true);
     setError('');
     try {
-      const res = await api.listPublishedTracks({ signal: controller.signal });
+      const res = await api.listCatalogTracks({ q: searchQuery, targetRole, limit: 50 }, auth?.token
+        ? { signal: controller.signal, token: auth.token }
+        : { signal: controller.signal });
       if (controller.signal.aborted) return;
       setTracks(Array.isArray(res.tracks) ? res.tracks : []);
     } catch (err) {
@@ -37,7 +40,7 @@ export default function CareerTracksPage({ auth }) {
         setLoading(false);
       }
     }
-  }, []);
+  }, [auth?.token, searchQuery, targetRole]);
 
   useEffect(() => {
     loadTracks();
@@ -127,6 +130,15 @@ export default function CareerTracksPage({ auth }) {
             />
           </div>
 
+          <input
+            type="search"
+            value={targetRole}
+            onChange={(e) => setTargetRole(e.target.value)}
+            placeholder="Target role"
+            aria-label="Filter tracks by target role"
+            className="rounded border border-light-outline-variant px-3 py-2 font-body text-body-sm"
+          />
+
           <button
             type="button"
             onClick={loadTracks}
@@ -208,6 +220,11 @@ export default function CareerTracksPage({ auth }) {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
           {filteredTracks.map((track) => {
             const courses = Array.isArray(track.courses) ? track.courses : [];
+            const requiredSkills = [...new Map(
+              courses.flatMap((course) => course.skills || [])
+                .filter((skill) => skill && typeof skill === 'object')
+                .map((skill) => [String(skill._id || skill.slug || skill.name), skill])
+            ).values()];
             return (
               <article
                 key={track._id}
@@ -252,6 +269,52 @@ export default function CareerTracksPage({ auth }) {
                     <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                       {track.description}
                     </p>
+                    {track.targetRole && (
+                      <p className="font-label text-label-sm text-coral-accent">Target role: {track.targetRole}</p>
+                    )}
+                    <div className="flex flex-col gap-1.5">
+                      <h3 className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        Required skills
+                      </h3>
+                      <div className="flex flex-wrap gap-1.5">
+                        {requiredSkills.length ? requiredSkills.map((skill) => (
+                          <span
+                            key={skill._id || skill.slug || skill.name}
+                            className="rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high px-2.5 py-1 font-label text-label-sm"
+                          >
+                            {skill.name}
+                          </span>
+                        )) : (
+                          <span className="font-body text-body-sm text-light-on-surface-variant">
+                            Skills are listed on the included courses.
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {track.readiness && (
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between font-label text-label-sm">
+                          <span>{track.readiness.label || 'Beginner-ready'} · Job readiness</span>
+                          <span>{track.readiness.score}%</span>
+                        </div>
+                        <div className="h-2 rounded-full bg-light-surface-container-high overflow-hidden">
+                          <div className="h-full bg-coral-accent" style={{ width: `${track.readiness.score}%` }} />
+                        </div>
+                        <p className="font-body text-body-sm">
+                          {track.readiness.completedCourses || 0} of {track.readiness.totalCourses || 0} courses completed
+                        </p>
+                      </div>
+                    )}
+                    {auth?.user?.role === 'learner' && !track.readiness && (
+                      <p className="font-body text-body-sm text-light-on-surface-variant">
+                        Readiness progress is not available yet.
+                      </p>
+                    )}
+                    {auth?.user?.role !== 'learner' && (
+                      <p className="font-body text-body-sm text-light-on-surface-variant">
+                        Sign in as a learner to view your course completion and job-readiness score.
+                      </p>
+                    )}
 
                     <div className="mt-1 flex flex-col gap-2">
                       <h3 className="font-label text-label-sm uppercase tracking-wide text-light-on-surface-variant dark:text-dark-on-surface-variant">
@@ -295,6 +358,12 @@ export default function CareerTracksPage({ auth }) {
                     <BookOpen className="w-4 h-4 text-coral-accent" aria-hidden="true" />
                     <span>{formatBdtPrice(track.price, track.isFree)}</span>
                   </span>
+                  <Link
+                    to={`/tracks/${track._id}`}
+                    className="px-3 py-1.5 rounded border border-light-outline-variant font-label text-label-md"
+                  >
+                    Readiness
+                  </Link>
                   <Link
                     to={`/checkout?type=careerTrack&id=${track._id}`}
                     className="px-4 py-1.5 rounded bg-light-secondary dark:bg-dark-primary text-light-on-secondary dark:text-dark-on-primary font-label text-label-md hover:opacity-90"

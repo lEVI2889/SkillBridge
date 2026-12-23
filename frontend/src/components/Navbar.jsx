@@ -385,7 +385,25 @@ function getWorkspaceTabs(authUser) {
         label: 'Sales',
         mobileLabel: 'Sales',
         status: 'live',
-      }
+      },
+      {
+        to: '/instructor/outcomes',
+        label: 'Outcomes',
+        mobileLabel: 'Outcomes',
+        status: 'live',
+      },
+      {
+        to: '/instructor/earnings',
+        label: 'Earnings',
+        mobileLabel: 'Earnings',
+        status: 'live',
+      },
+      {
+        to: '/instructor/payouts',
+        label: 'Payouts',
+        mobileLabel: 'Payouts',
+        status: 'live',
+      },
     );
   } else if (authUser?.role === 'admin') {
     tabs.push(
@@ -406,7 +424,25 @@ function getWorkspaceTabs(authUser) {
         label: 'Payments',
         mobileLabel: 'Payments',
         status: 'live',
-      }
+      },
+      {
+        to: '/admin/outcomes',
+        label: 'Outcomes',
+        mobileLabel: 'Outcomes',
+        status: 'live',
+      },
+      {
+        to: '/admin/payouts',
+        label: 'Payouts',
+        mobileLabel: 'Payouts',
+        status: 'live',
+      },
+      {
+        to: '/admin/coupons',
+        label: 'Coupons',
+        mobileLabel: 'Coupons',
+        status: 'live',
+      },
     );
   } else if (authUser?.role === 'learner') {
     tabs.push(

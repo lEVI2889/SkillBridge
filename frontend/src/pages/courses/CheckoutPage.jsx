@@ -30,13 +30,16 @@ export default function CheckoutPage({
   const [tracks, setTracks] = useState([]);
   const [premiumPrice, setPremiumPrice] = useState(null);
   const [premiumYearlyPrice, setPremiumYearlyPrice] = useState(null);
-  const [paymentMode, setPaymentMode] = useState('sandbox');
+  const [premiumConfigured, setPremiumConfigured] = useState(null);
+  const [paymentMode, setPaymentMode] = useState('stripe');
+  const [stripeCurrency, setStripeCurrency] = useState(null);
+  const [bdtPerUsd, setBdtPerUsd] = useState(null);
   const [pricingError, setPricingError] = useState('');
   const [catalogLoading, setCatalogLoading] = useState(true);
 
   const [couponCode, setCouponCode] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState({ scopeKey: '', code: '', result: null });
-  const [phone, setPhone] = useState('+8801711000001');
+  const [phone, setPhone] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -62,40 +65,58 @@ export default function CheckoutPage({
     setCatalogLoading(true);
     setError('');
     setPricingError('');
+    setPremiumConfigured(null);
     try {
-      const [coursesRes, tracksRes, pricingRes] = await Promise.allSettled([
-        api.listPublishedCourses({ signal: controller.signal }),
-        api.listPublishedTracks({ signal: controller.signal }),
-        api.getPaymentPricing({ signal: controller.signal }),
-      ]);
+      const requests = [];
+      if (itemType === 'course') {
+        requests.push(['courses', api.listPublishedCourses({ signal: controller.signal })]);
+      } else if (itemType === 'careerTrack') {
+        requests.push(['tracks', api.listPublishedTracks({ signal: controller.signal })]);
+      } else if (itemType === 'premium') {
+        requests.push(['pricing', api.getPaymentPricing({ signal: controller.signal })]);
+      }
+      const results = await Promise.allSettled(requests.map(([, request]) => request));
 
       if (controller.signal.aborted) return;
 
-      if (coursesRes.status === 'fulfilled') {
-        setCourses(Array.isArray(coursesRes.value?.courses) ? coursesRes.value.courses : []);
-      } else if (coursesRes.reason?.name !== 'AbortError') {
-        setError(coursesRes.reason?.message || 'Could not load published courses.');
-      }
+      results.forEach((result, index) => {
+        const [kind] = requests[index];
+        if (result.status === 'rejected') {
+          if (result.reason?.name === 'AbortError') return;
+          if (kind === 'pricing') {
+            setPricingError(result.reason?.message || 'Could not load Premium pricing.');
+          } else {
+            setError(result.reason?.message || `Could not load published ${kind}.`);
+          }
+          return;
+        }
+        if (kind === 'courses') {
+          setCourses(Array.isArray(result.value?.courses) ? result.value.courses : []);
+          return;
+        }
+        if (kind === 'tracks') {
+          setTracks(Array.isArray(result.value?.tracks) ? result.value.tracks : []);
+          return;
+        }
 
-      if (tracksRes.status === 'fulfilled') {
-        setTracks(Array.isArray(tracksRes.value?.tracks) ? tracksRes.value.tracks : []);
-      }
-
-      if (pricingRes.status === 'fulfilled') {
-        setPremiumPrice(pricingRes.value?.premiumMonthlyPrice ?? null);
-        setPremiumYearlyPrice(pricingRes.value?.premiumYearlyPrice ?? null);
-        setPaymentMode(pricingRes.value?.mode || 'sandbox');
-      } else if (pricingRes.reason?.name !== 'AbortError') {
-        setPricingError(
-          pricingRes.reason?.message || 'Premium monthly pricing is not currently configured.'
+        const data = result.value;
+        const premium = data?.premium;
+        const configured = premium?.configured ?? (
+          data?.premiumMonthlyPrice != null && data?.premiumYearlyPrice != null
         );
-      }
+        setPremiumConfigured(configured);
+        setPremiumPrice(premium?.monthly ?? data?.premiumMonthlyPrice ?? null);
+        setPremiumYearlyPrice(premium?.yearly ?? data?.premiumYearlyPrice ?? null);
+        setPaymentMode(data?.mode || data?.provider || 'stripe');
+        setStripeCurrency(data?.stripeCurrency || null);
+        setBdtPerUsd(data?.bdtPerUsd || null);
+      });
     } finally {
       if (!controller.signal.aborted) {
         setCatalogLoading(false);
       }
     }
-  }, []);
+  }, [itemType]);
 
   useEffect(() => {
     loadCatalogAndPricing();
@@ -140,6 +161,13 @@ export default function CheckoutPage({
   }, [product, itemType, activeCoupon]);
 
   const needsGateway = Boolean(product && dueAmount != null && dueAmount > 0);
+  const stripeMinimumError = paymentMode === 'stripe' && dueAmount > 0 && stripeCurrency
+    ? stripeCurrency === 'bdt'
+      ? dueAmount < 1
+      : bdtPerUsd && Math.round((Number(dueAmount) / Number(bdtPerUsd) + Number.EPSILON) * 100) < 50
+        ? `Payment is below Stripe's minimum charge for ${stripeCurrency.toUpperCase()} (approximately USD 0.50).`
+        : ''
+    : '';
 
   function chooseItem(nextType, nextId = '', nextPlan = plan) {
     setError('');
@@ -161,7 +189,12 @@ export default function CheckoutPage({
     const reqScope = activeFullScopeRef.current;
     try {
       const res = await api.validateCoupon(
-        { code: trimmed, itemType, itemId },
+        {
+          code: trimmed,
+          itemType,
+          itemId: itemType === 'premium' ? undefined : itemId,
+          plan: itemType === 'premium' ? plan : undefined,
+        },
         { token: auth.token }
       );
       if (activeFullScopeRef.current !== reqScope) return;
@@ -178,8 +211,16 @@ export default function CheckoutPage({
     if (!isLearner || !product) return;
     setError('');
 
-    if (needsGateway && !/^[0-9+()\-\s]{8,20}$/.test(String(phone || ''))) {
-      setError('Enter a valid phone number (8–20 characters) for SSLCommerz sandbox checkout.');
+    if (stripeMinimumError) {
+      setError(stripeMinimumError);
+      return;
+    }
+    if (
+      needsGateway &&
+      paymentMode === 'sslcommerz' &&
+      !/^[0-9+()\-\s]{8,20}$/.test(String(phone || ''))
+    ) {
+      setError('Enter a valid phone number for the selected legacy payment provider.');
       return;
     }
 
@@ -231,7 +272,7 @@ export default function CheckoutPage({
             Secure Checkout
           </h1>
           <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            Prices, coupon discounts, and bundle contents are verified on the server in BDT via SSLCommerz Sandbox.
+            Prices, coupon discounts, and bundle contents are verified on the server in BDT.
           </p>
         </div>
 
@@ -255,7 +296,7 @@ export default function CheckoutPage({
           auth={auth}
           requiredRole="learner"
           title="Sign in as a Learner to complete checkout"
-          signInPrompt="Select Arif Hasan (Learner) or Nusrat Jahan (Learner) in Local Dev Auth above to enroll in free items or start SSLCommerz sandbox checkout."
+          signInPrompt="Select a learner persona above to enroll or pay securely by card."
           wrongRoleMessage="Only learner accounts can purchase courses, career tracks, or premium subscriptions."
         />
       ) : (
@@ -268,8 +309,7 @@ export default function CheckoutPage({
               role="status"
               className="rounded border border-warning/40 bg-warning/10 px-4 py-3 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
             >
-              <strong>Local Mock Payment Mode active:</strong> Paid checkouts will redirect to{' '}
-              <code>/mock-gateway</code> so you can simulate bKash/Nagad/Card success, failure, and cancellation locally.
+              <strong>Local test payment is enabled by configuration.</strong> The next page simulates a test card payment.
             </div>
           )}
 
@@ -381,23 +421,33 @@ export default function CheckoutPage({
             )}
           </div>
 
-          {itemType === 'premium' && pricingError && !premiumPrice && (
+          {itemType === 'premium' && pricingError && (
             <div
-              role="status"
-              className="rounded border border-warning/40 bg-warning/10 px-4 py-3 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
+              role="alert"
+              className="rounded border border-error/50 bg-light-error-container px-4 py-3 font-body text-body-sm text-light-on-error-container"
             >
               {pricingError}
             </div>
           )}
+          {itemType === 'premium' && premiumConfigured === false && (
+            <p role="status" className="rounded border border-warning/50 bg-warning/10 px-4 py-3 font-body text-body-sm">
+              Premium is not available right now
+            </p>
+          )}
 
           {catalogLoading ? (
             <p className="font-body text-body-sm text-light-on-surface-variant">
-              Loading server pricing...
+              Loading checkout details...
             </p>
           ) : (
             product &&
             (itemType !== 'premium' || premiumPrice != null) && (
               <div className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-high/40 p-4 flex flex-col gap-3">
+                {stripeMinimumError && (
+                  <p role="alert" className="rounded border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+                    {stripeMinimumError}
+                  </p>
+                )}
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <p className="font-label text-label-sm uppercase tracking-wide text-coral-accent">
@@ -408,6 +458,11 @@ export default function CheckoutPage({
                     </h2>
                   </div>
                   <div className="text-right">
+                    {activeCoupon && (
+                      <p className="font-body text-body-sm text-light-on-surface-variant line-through">
+                        Original: BDT {Number(activeCoupon.originalAmount).toFixed(2)}
+                      </p>
+                    )}
                     <p className="font-mono text-headline-sm text-coral-accent dark:text-dark-primary">
                       {dueAmount === 0
                         ? 'Free'
@@ -416,6 +471,17 @@ export default function CheckoutPage({
                     {activeCoupon && (
                       <p className="font-body text-body-sm text-success">
                         Coupon saved BDT {Number(activeCoupon.discountAmount).toFixed(2)}
+                      </p>
+                    )}
+                    {paymentMode === 'stripe' && dueAmount > 0 && (
+                      <p className="font-body text-body-sm text-light-on-surface-variant">
+                        {stripeCurrency === 'bdt'
+                          ? `Stripe charge: BDT ${Number(dueAmount).toFixed(2)}`
+                          : bdtPerUsd
+                            ? `About ${String(stripeCurrency || 'usd').toUpperCase()} ${(
+                                Number(dueAmount) / Number(bdtPerUsd)
+                              ).toFixed(2)} at BDT ${Number(bdtPerUsd).toFixed(2)} per USD`
+                            : null}
                       </p>
                     )}
                   </div>
@@ -434,7 +500,7 @@ export default function CheckoutPage({
                   </div>
                 )}
 
-                {!product.isFree && (itemType === 'course' || itemType === 'careerTrack') && (
+                {!product.isFree && (
                   <div className="pt-3 border-t border-light-outline-variant dark:border-dark-outline-variant flex flex-col sm:flex-row gap-2.5">
                     <div className="relative flex-1">
                       <Tag
@@ -445,7 +511,7 @@ export default function CheckoutPage({
                         type="text"
                         value={couponCode}
                         onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
-                        placeholder="Instructor coupon code (optional)"
+                        placeholder="Coupon code (optional)"
                         aria-label="Coupon code"
                         className="w-full rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container pl-9 pr-3 py-2 font-mono text-body-sm uppercase"
                       />
@@ -460,13 +526,13 @@ export default function CheckoutPage({
                   </div>
                 )}
 
-                {needsGateway && (
+                {needsGateway && paymentMode === 'sslcommerz' && (
                   <div className="pt-2 flex flex-col gap-1.5">
                     <label
                       htmlFor="checkout-phone-input"
                       className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface"
                     >
-                      Phone Number (required by SSLCommerz Sandbox)
+                      Phone Number (required by selected legacy provider)
                     </label>
                     <input
                       id="checkout-phone-input"
@@ -485,12 +551,18 @@ export default function CheckoutPage({
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
             <span className="inline-flex items-center gap-1.5 font-body text-body-sm text-light-on-surface-variant">
               <ShieldCheck className="w-4 h-4 text-success" aria-hidden="true" />
-              <span>SSLCommerz Sandbox Mode · BDT Only</span>
+              <span>
+                {paymentMode === 'stripe'
+                  ? 'Stripe secure card checkout · BDT converted at checkout'
+                  : paymentMode === 'mock'
+                    ? 'Explicit local test payment mode'
+                    : 'Card checkout via selected legacy provider'}
+              </span>
             </span>
 
             <button
               type="submit"
-              disabled={submitting || !product || (itemType === 'premium' && !premiumPrice)}
+              disabled={catalogLoading || submitting || !product || (itemType === 'premium' && Boolean(pricingError)) || Boolean(stripeMinimumError) || (itemType === 'premium' && premiumConfigured !== true)}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded bg-light-secondary dark:bg-dark-primary text-light-on-secondary dark:text-dark-on-primary font-label text-label-lg hover:opacity-90 disabled:opacity-45"
             >
               {needsGateway ? (
@@ -502,7 +574,11 @@ export default function CheckoutPage({
                 {submitting
                   ? 'Processing...'
                   : needsGateway
-                  ? 'Pay with SSLCommerz Sandbox'
+                  ? paymentMode === 'stripe'
+                    ? 'Continue to Stripe card checkout'
+                    : paymentMode === 'mock'
+                      ? 'Continue to test card checkout'
+                      : 'Continue to card checkout'
                   : 'Complete Free Enrollment'}
               </span>
             </button>

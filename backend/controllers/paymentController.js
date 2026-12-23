@@ -10,6 +10,8 @@ const CouponUsage = require('../models/CouponUsage');
 const CouponUserLimit = require('../models/CouponUserLimit');
 const Subscription = require('../models/Subscription');
 const RefundLog = require('../models/RefundLog');
+const Earning = require('../course-api/src/models/Earning');
+const { splitTrackRevenue } = require('../course-api/src/services/outcomeMetrics');
 const User = require('../models/User');
 const { DEV_PERSONAS } = require('../routes/authRoutes');
 const { resolveInstructorSummary } = require('./courseController');
@@ -18,7 +20,18 @@ const {
   getGatewayAdapter,
   getGatewayConfig,
 } = require('../services/sslcommerzGateway');
-const { roundBdt, isBdtAmount } = require('../utils/money');
+const { roundBdt } = require('../utils/money');
+const {
+  getStripeClient,
+  convertBdtAmount,
+  assertStripeOrDevelopmentFallback,
+  getPaymentProvider,
+} = require('../services/stripeGateway');
+const {
+  getPremiumPrices,
+  getPremiumDurationDays,
+  calculateCouponDiscount,
+} = require('../services/pricing');
 
 function httpError(status, message) {
   const error = new Error(message);
@@ -36,14 +49,10 @@ function isMockPaymentMode() {
   );
 }
 
-function getPremiumYearlyPrice(monthlyPrice) {
-  const configured = Number(
-    process.env.PREMIUM_YEARLY_PRICE_BDT || process.env.PREMIUM_YEARLY_BDT
-  );
-  if (isBdtAmount(configured) && configured > 0) {
-    return configured;
-  }
-  return roundBdt(monthlyPrice * 10);
+function getCheckoutProvider() {
+  const configured = getPaymentProvider();
+  if (configured === 'mock' && isMockPaymentMode()) return 'mock';
+  return configured;
 }
 
 function serializePayment(payment) {
@@ -62,9 +71,14 @@ function serializePayment(payment) {
     currency: plain.currency || 'BDT',
     discountAmount: plain.discountAmount || 0,
     status: plain.status,
-    provider: plain.provider || 'sslcommerz',
+    provider: plain.provider || 'stripe',
     subscriptionPlan: plain.subscriptionPlan || null,
     transactionId: plain.transactionId,
+    chargedAmount: plain.chargedAmount ?? null,
+    chargeCurrency: plain.chargeCurrency || '',
+    exchangeRate: plain.exchangeRate ?? null,
+    stripePaymentIntentId: plain.stripePaymentIntentId || '',
+    stripeSessionId: plain.stripeSessionId || '',
     paidAt: plain.paidAt || null,
     checkoutExpiresAt: plain.checkoutExpiresAt || null,
     createdAt: plain.createdAt,
@@ -90,15 +104,15 @@ async function ensureUserRecord(userId, fallbackMeta = {}, session = null) {
 
 async function getProduct(itemType, itemId, session = null, options = {}) {
   if (itemType === 'premium') {
-    const monthlyPrice = Number(process.env.PREMIUM_MONTHLY_PRICE_BDT);
-    if (!isBdtAmount(monthlyPrice) || monthlyPrice <= 0) {
+    const prices = getPremiumPrices();
+    if (!prices.configured) {
       throw httpError(
         503,
-        'Premium subscription price is not configured as a valid BDT amount.'
+        'Premium pricing is unavailable: configure valid PREMIUM_MONTHLY_PRICE_BDT and PREMIUM_YEARLY_PRICE_BDT values.'
       );
     }
     const plan = options.plan === 'yearly' ? 'yearly' : 'monthly';
-    const price = plan === 'yearly' ? getPremiumYearlyPrice(monthlyPrice) : monthlyPrice;
+    const price = plan === 'yearly' ? prices.yearly : prices.monthly;
     return {
       itemType: 'premium',
       itemId: null,
@@ -120,7 +134,7 @@ async function getProduct(itemType, itemId, session = null, options = {}) {
   }
 
   if (itemType === 'course') {
-    const course = await Course.findOne({ _id: itemId, status: 'approved' }).session(
+    const course = await Course.findOne({ _id: itemId, status: { $in: ['approved', 'published'] } }).session(
       session || null
     );
     if (!course) {
@@ -147,7 +161,7 @@ async function getProduct(itemType, itemId, session = null, options = {}) {
   }
 
   if (itemType === 'careerTrack') {
-    const track = await CareerTrack.findOne({ _id: itemId, status: 'approved' }).session(
+    const track = await CareerTrack.findOne({ _id: itemId, status: { $in: ['approved', 'published'] } }).session(
       session || null
     );
     if (!track) {
@@ -229,6 +243,7 @@ async function upsertReactivableEnrollment({
   courseId,
   paymentId = null,
   careerTrackId = null,
+  demo = false,
   session = null,
 }) {
   const now = new Date();
@@ -246,6 +261,7 @@ async function upsertReactivableEnrollment({
         progressPercent: 0,
         payment: paymentId || null,
         careerTrack: careerTrackId || null,
+        demo,
       },
     },
     { new: true, session }
@@ -265,63 +281,13 @@ async function upsertReactivableEnrollment({
         status: 'active',
         enrolledAt: now,
         progressPercent: 0,
+        demo,
       },
     },
     { upsert: true, session }
   );
 
   return Enrollment.findOne({ learner: learnerId, course: courseId }).session(session || null);
-}
-
-async function couponDiscount({ code, itemType, product, userId, price, session = null }) {
-  if (!code) return { coupon: null, discountAmount: 0 };
-  if (itemType === 'premium') {
-    throw httpError(400, 'Coupons cannot be used for premium subscriptions.');
-  }
-
-  const coupon = await Coupon.findOne({
-    code: String(code).trim().toUpperCase(),
-    isActive: true,
-  }).session(session || null);
-
-  if (!coupon) throw httpError(400, 'Coupon code is invalid or inactive.');
-  if (coupon.expiresAt <= new Date()) throw httpError(400, 'This coupon has expired.');
-  if (String(coupon.instructor) !== String(product.instructor)) {
-    throw httpError(400, 'This coupon is not valid for this item.');
-  }
-
-  const applicableIds =
-    itemType === 'course' ? coupon.applicableCourses : coupon.applicableTracks;
-  if (applicableIds.length && !applicableIds.some((id) => id.equals(product._id))) {
-    throw httpError(400, 'This coupon is not valid for this item.');
-  }
-
-  if (
-    coupon.usageLimit != null &&
-    coupon.usageCount + coupon.reservedCount >= coupon.usageLimit
-  ) {
-    throw httpError(400, 'This coupon has reached its usage limit.');
-  }
-
-  const useCount = await CouponUsage.countDocuments({
-    coupon: coupon._id,
-    user: userId,
-    status: { $in: ['reserved', 'redeemed'] },
-  }).session(session || null);
-
-  if (useCount >= coupon.perUserLimit) {
-    throw httpError(400, "You have reached this coupon's per-user limit.");
-  }
-
-  const discountAmount = roundBdt(
-    Math.min(
-      price,
-      coupon.discountType === 'percent'
-        ? roundBdt((price * coupon.discountValue) / 100)
-        : coupon.discountValue
-    )
-  );
-  return { coupon, discountAmount };
 }
 
 async function reserveCoupon(coupon, userId, payment) {
@@ -332,9 +298,27 @@ async function reserveCoupon(coupon, userId, payment) {
       _id: coupon._id,
       isActive: true,
       expiresAt: { $gt: new Date() },
-      $or: [
-        { usageLimit: null },
-        { $expr: { $lt: [{ $add: ['$usageCount', '$reservedCount'] }, '$usageLimit'] } },
+      $and: [
+        {
+          $or: [
+            { startsAt: { $exists: false } },
+            { startsAt: null },
+            { startsAt: { $lte: new Date() } },
+          ],
+        },
+        {
+          $or: [
+            { maxUses: null, usageLimit: null },
+            {
+              $expr: {
+                $lt: [
+                  { $add: ['$usageCount', '$reservedCount'] },
+                  { $ifNull: ['$maxUses', '$usageLimit'] },
+                ],
+              },
+            },
+          ],
+        },
       ],
     },
     { $inc: { reservedCount: 1 } },
@@ -394,7 +378,10 @@ async function releaseCoupon(payment, session, redeem = false) {
   if (usage) {
     await Coupon.updateOne(
       { _id: payment.coupon, reservedCount: { $gt: 0 } },
-      { $inc: { reservedCount: -1, ...(redeem ? { usageCount: 1 } : {}) } },
+      {
+        $inc: { reservedCount: -1, ...(redeem ? { usageCount: 1 } : {}) },
+        ...(redeem ? { $set: { everUsed: true } } : {}),
+      },
       { session }
     );
     await CouponUserLimit.updateOne(
@@ -413,7 +400,11 @@ async function releaseCoupon(payment, session, redeem = false) {
   );
   if (!releasedUsage) return;
 
-  await Coupon.updateOne({ _id: payment.coupon }, { $inc: { usageCount: 1 } }, { session });
+  await Coupon.updateOne(
+    { _id: payment.coupon },
+    { $inc: { usageCount: 1 }, $set: { everUsed: true } },
+    { session }
+  );
   await CouponUserLimit.updateOne(
     { coupon: payment.coupon, user: releasedUsage.user },
     { $inc: { usageCount: 1 } },
@@ -469,7 +460,7 @@ async function reconcileExpiredPendingPayments(filter = {}) {
     ...filter,
   })
     .select(
-      '_id user itemType itemId itemName bundleCourses coupon amount discountAmount transactionId status provider gatewaySessionInitialized gatewayInitState gatewayInitAttemptedAt checkoutExpiresAt'
+      '_id user itemType itemId itemName bundleCourses coupon amount discountAmount transactionId status provider gatewaySessionInitialized gatewayInitState gatewayInitAttemptedAt checkoutExpiresAt stripeSessionId'
     )
     .sort({ checkoutExpiresAt: 1 })
     .limit(100)
@@ -478,6 +469,13 @@ async function reconcileExpiredPendingPayments(filter = {}) {
   const summary = { checked: expired.length, fulfilled: 0, released: 0, unresolved: 0 };
 
   for (const payment of expired) {
+    if (payment.provider === 'stripe' && payment.stripeSessionId) {
+      try {
+        await getStripeClient().checkout.sessions.expire(payment.stripeSessionId);
+      } catch (error) {
+        // Expiry remains database-authoritative; Stripe may already be expired.
+      }
+    }
     if (payment.provider === 'mock' && process.env.NODE_ENV !== 'production') {
       const updated = await updateFailure(
         payment,
@@ -543,32 +541,41 @@ async function expirePendingPayments(filter = {}) {
 }
 
 function pricing(req, res) {
-  assertSandboxMode();
-  const premiumPrice = Number(process.env.PREMIUM_MONTHLY_PRICE_BDT);
-  if (!isBdtAmount(premiumPrice) || premiumPrice <= 0) {
-    return res.status(503).json({ message: 'Premium subscription price is not configured.' });
-  }
+  assertStripeOrDevelopmentFallback();
+  const premium = getPremiumPrices();
+  const provider = getCheckoutProvider();
+  if (provider === 'sslcommerz') assertSandboxMode();
   return res.json({
-    premiumMonthlyPrice: premiumPrice,
-    premiumYearlyPrice: getPremiumYearlyPrice(premiumPrice),
+    premium,
+    premiumMonthlyPrice: premium.monthly,
+    premiumYearlyPrice: premium.yearly,
     currency: 'BDT',
-    mode: isMockPaymentMode() ? 'mock' : 'sandbox',
+    stripeCurrency: provider === 'stripe'
+      ? String(process.env.STRIPE_CURRENCY || 'usd').trim().toLowerCase()
+      : null,
+    bdtPerUsd: provider === 'stripe'
+      ? Number(process.env.BDT_PER_USD || 120)
+      : null,
+    provider,
+    mode: provider,
   });
 }
 
 async function validateCoupon(req, res) {
   await expirePendingPayments();
-  const product = await getProduct(req.body.itemType, req.body.itemId);
+  const plan = req.body.plan === 'yearly' ? 'yearly' : 'monthly';
+  const product = await getProduct(req.body.itemType, req.body.itemId, null, { plan });
   if (await existingEnrollment(req.user.id, req.body.itemType, product.product)) {
     throw httpError(409, 'You already have access to this item.');
   }
 
-  const result = await couponDiscount({
+  const result = await calculateCouponDiscount({
     code: req.body.code,
     itemType: req.body.itemType,
-    product: product.product,
+    product,
     userId: req.user.id,
     price: product.price,
+    plan,
   });
 
   return res.json({
@@ -629,8 +636,32 @@ async function fulfillPayment(payment, session) {
       courseId: payment.itemId,
       paymentId: payment._id,
       careerTrackId: null,
+      demo: Boolean(payment.demo),
       session,
     });
+    const course = await Course.findById(payment.itemId).select('instructor').session(session);
+    if (course) {
+      const feePercent = Number(process.env.PLATFORM_FEE_PERCENT || 20);
+      const gross = roundBdt(Number(payment.amount || 0));
+      const platformFee = roundBdt((gross * feePercent) / 100);
+      await Earning.findOneAndUpdate(
+        { payment: payment._id, course: course._id },
+        {
+          $setOnInsert: {
+            instructor: course.instructor,
+            payment: payment._id,
+            course: course._id,
+            track: null,
+            gross,
+            platformFee,
+            net: roundBdt(gross - platformFee),
+            status: 'available',
+            demo: Boolean(payment.demo),
+          },
+        },
+        { upsert: true, new: true, session }
+      );
+    }
   } else if (payment.itemType === 'careerTrack') {
     let courseIds = Array.isArray(payment.bundleCourses) ? payment.bundleCourses : [];
     if (!courseIds.length) {
@@ -648,8 +679,34 @@ async function fulfillPayment(payment, session) {
         courseId,
         paymentId: payment._id,
         careerTrackId: payment.itemId,
+        demo: Boolean(payment.demo),
         session,
       });
+    }
+    const allocations = splitTrackRevenue(payment.amount, payment.bundleCourseSnapshots || []);
+    const feePercent = Number(process.env.PLATFORM_FEE_PERCENT || 20);
+    for (const allocation of allocations) {
+      const course = await Course.findById(allocation.course).select('instructor').session(session);
+      if (!course) continue;
+      const gross = allocation.amount;
+      const platformFee = roundBdt((gross * feePercent) / 100);
+      await Earning.findOneAndUpdate(
+        { payment: payment._id, course: course._id },
+        {
+          $setOnInsert: {
+            instructor: course.instructor,
+            payment: payment._id,
+            course: course._id,
+            track: payment.itemId,
+            gross,
+            platformFee,
+            net: roundBdt(gross - platformFee),
+            status: 'available',
+            demo: Boolean(payment.demo),
+          },
+        },
+        { upsert: true, new: true, session }
+      );
     }
   } else if (payment.itemType === 'premium') {
     const currentUser = await ensureUserRecord(payment.user, {}, session);
@@ -661,8 +718,7 @@ async function fulfillPayment(payment, session) {
         ? currentUser.subscriptionExpiresAt
         : now;
     const plan = payment.subscriptionPlan === 'yearly' ? 'yearly' : 'monthly';
-    const durationDays =
-      plan === 'yearly' ? 365 : Number(process.env.PREMIUM_DURATION_DAYS || 30);
+    const durationDays = getPremiumDurationDays(plan);
     const expiresAt = new Date(start.getTime() + durationDays * 86400000);
 
     await Subscription.create(
@@ -686,12 +742,21 @@ async function fulfillPayment(payment, session) {
   await releaseCoupon(payment, session, true);
 }
 
+async function reversePaymentEarnings(paymentId, session) {
+  return Earning.updateMany(
+    { payment: paymentId, status: 'available' },
+    { $set: { status: 'reversed' } },
+    { session }
+  );
+}
+
 async function checkout(req, res) {
-  assertSandboxMode();
+  assertStripeOrDevelopmentFallback();
   await expirePendingPayments();
 
   const { itemType, itemId, couponCode, phone } = req.body;
   const plan = req.body.plan === 'yearly' ? 'yearly' : 'monthly';
+  const checkoutProvider = getCheckoutProvider();
   if (!['course', 'careerTrack', 'premium'].includes(itemType)) {
     throw httpError(400, 'Invalid itemType.');
   }
@@ -720,7 +785,10 @@ async function checkout(req, res) {
     });
   }
 
-  const pendingTimeoutMinutes = Number(process.env.PAYMENT_PENDING_TIMEOUT_MINUTES || 60);
+  const pendingTimeoutMinutes =
+    checkoutProvider === 'stripe'
+      ? 30
+      : Number(process.env.PAYMENT_PENDING_TIMEOUT_MINUTES || 60);
   if (!Number.isInteger(pendingTimeoutMinutes) || pendingTimeoutMinutes < 1) {
     throw httpError(500, 'Payment pending timeout must be a positive whole number of minutes.');
   }
@@ -749,20 +817,28 @@ async function checkout(req, res) {
         );
       }
 
-      const couponResult = await couponDiscount({
+      const couponResult = await calculateCouponDiscount({
         code: couponCode,
         itemType,
-        product: verifiedProduct.product,
+        product: verifiedProduct,
         userId: req.user.id,
         price: verifiedProduct.price,
+        plan,
         session,
       });
 
       const discountAmount = couponResult.discountAmount;
       amount = roundBdt(verifiedProduct.price - discountAmount);
 
-      if (amount > 0 && !/^[0-9+()\-\s]{8,20}$/.test(String(phone || ''))) {
-        throw httpError(400, 'Enter a valid phone number for the payment gateway.');
+      if (amount > 0 && checkoutProvider === 'stripe') {
+        convertBdtAmount(amount);
+      }
+      if (
+        amount > 0 &&
+        checkoutProvider === 'sslcommerz' &&
+        !/^[0-9+()\-\s]{8,20}$/.test(String(phone || ''))
+      ) {
+        throw httpError(400, 'Enter a valid phone number for this payment provider.');
       }
 
       if (amount <= 0) {
@@ -812,7 +888,12 @@ async function checkout(req, res) {
             amount,
             coupon: couponResult.coupon?._id || null,
             discountAmount,
-            provider: isMockPaymentMode() ? 'mock' : 'sslcommerz',
+            provider:
+              checkoutProvider === 'stripe'
+                ? 'stripe'
+                : checkoutProvider === 'sslcommerz'
+                  ? 'sslcommerz'
+                  : 'mock',
             subscriptionPlan: itemType === 'premium' ? plan : null,
             gatewayInitState: 'local_only',
             gatewaySessionInitialized: false,
@@ -836,6 +917,79 @@ async function checkout(req, res) {
       transactionId: payment.transactionId,
       message: 'Coupon covered the full price; access is active.',
     });
+  }
+
+  if (checkoutProvider === 'stripe') {
+    try {
+      const conversion = convertBdtAmount(payment.amount);
+      const stripe = getStripeClient();
+      const frontendUrl = process.env.FRONTEND_URL || process.env.CLIENT_URL || 'http://localhost:5173';
+      const backendUrl = process.env.BACKEND_URL || process.env.API_BASE_URL || 'http://localhost:5000';
+      const session = await stripe.checkout.sessions.create({
+        mode: 'payment',
+        managed_payments: { enabled: false },
+        line_items: [
+          {
+            quantity: 1,
+            price_data: {
+              currency: conversion.currency,
+              unit_amount: conversion.chargedAmount,
+              product_data: { name: verifiedProduct.itemName },
+            },
+          },
+        ],
+        customer_email: req.user.email,
+        client_reference_id: payment.transactionId,
+        metadata: {
+          transactionId: payment.transactionId,
+          paymentId: String(payment._id),
+        },
+        success_url: `${frontendUrl}/payment/success?tranId=${encodeURIComponent(payment.transactionId)}&session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${frontendUrl}/payment/cancelled?tranId=${encodeURIComponent(payment.transactionId)}`,
+        expires_at: Math.floor((Date.now() + 30 * 60 * 1000) / 1000),
+      });
+
+      await Payment.updateOne(
+        { _id: payment._id, status: 'pending' },
+        {
+          $set: {
+            provider: 'stripe',
+            gatewayInitState: 'initialized',
+            gatewaySessionInitialized: true,
+            stripeSessionId: session.id,
+            chargedAmount: conversion.chargedAmount,
+            chargeCurrency: conversion.currency,
+            exchangeRate: conversion.exchangeRate,
+            gatewayResponse: {
+              checkoutSessionId: session.id,
+              chargeCurrency: conversion.currency,
+              chargedAmount: conversion.chargedAmount,
+            },
+          },
+        }
+      );
+      return res.status(201).json({
+        paymentId: payment._id,
+        transactionId: payment.transactionId,
+        amount: payment.amount,
+        currency: payment.currency,
+        chargedAmount: conversion.chargedAmount,
+        chargeCurrency: conversion.currency,
+        exchangeRate: conversion.exchangeRate,
+        provider: 'stripe',
+        gatewayUrl: session.url,
+      });
+    } catch (error) {
+      await updateFailure(
+        payment,
+        { stage: 'stripe_init', message: error.message },
+        'failed',
+        LOCAL_ONLY_PAYMENT_FILTER
+      ).catch(() => {});
+      if (error.status) throw error;
+      console.error('Stripe Checkout initialization failed:', error.message);
+      throw httpError(502, 'Could not initialize Stripe Checkout.');
+    }
   }
 
   if (isMockPaymentMode()) {
@@ -1355,6 +1509,24 @@ async function myEnrollments(req, res) {
   return res.json({ enrollments: safeEnrollments, subscription });
 }
 
+async function completeCourseEnrollment(req, res) {
+  const enrollment = await Enrollment.findOne({
+    learner: req.user.id,
+    course: req.params.courseId,
+    status: { $in: ['active', 'completed'] },
+  });
+  if (!enrollment) {
+    throw httpError(404, 'Active course enrollment not found.');
+  }
+  if (enrollment.status !== 'completed' || enrollment.progressPercent < 100) {
+    enrollment.status = 'completed';
+    enrollment.progressPercent = 100;
+    enrollment.completedAt = enrollment.completedAt || new Date();
+    await enrollment.save();
+  }
+  return res.json({ enrollment });
+}
+
 async function myPayments(req, res) {
   await expirePendingPayments({ user: req.user.id });
   const payments = await Payment.find({ user: req.user.id }).sort({ createdAt: -1 });
@@ -1394,6 +1566,20 @@ async function receipt(req, res) {
   pdf.text(`Discount: BDT ${Number(payment.discountAmount || 0).toFixed(2)}`);
   pdf.text(`Total Paid: BDT ${Number(payment.amount).toFixed(2)}`);
   pdf.text('Currency: BDT');
+  pdf.text(`Provider: ${payment.provider || 'unknown'}`);
+  if (payment.provider === 'stripe') {
+    pdf.text(
+      `Charged: ${payment.chargeCurrency?.toUpperCase() || ''} ${(
+        Number(payment.chargedAmount || 0) / 100
+      ).toFixed(2)}`
+    );
+    if (payment.exchangeRate) {
+      pdf.text(`Exchange Rate: ${payment.exchangeRate} BDT per USD`);
+    }
+    if (payment.stripePaymentIntentId) {
+      pdf.text(`Stripe Payment Intent: ${payment.stripePaymentIntentId}`);
+    }
+  }
   if (Array.isArray(payment.bundleCourseSnapshots) && payment.bundleCourseSnapshots.length > 0) {
     pdf.moveDown();
     pdf.fontSize(12).text('Bundled Courses (Locked at Checkout):');
@@ -1418,6 +1604,134 @@ function redactGatewayResponse(value) {
   return copy;
 }
 
+async function finalizeStripeSession(payment, session) {
+  if (!payment || payment.provider !== 'stripe') return null;
+  if (payment.status === 'success') return payment;
+  if (payment.status !== 'pending') return payment;
+
+  const mismatch = [];
+  if (String(session.id) !== String(payment.stripeSessionId)) mismatch.push('session_id');
+  if (session.payment_status !== 'paid') mismatch.push('payment_status');
+
+  const currency = String(session.currency || '').trim().toLowerCase();
+  if (currency !== String(payment.chargeCurrency || '').trim().toLowerCase()) {
+    mismatch.push('currency');
+  }
+  if (Number(session.amount_total) !== Number(payment.chargedAmount)) {
+    mismatch.push('amount');
+  }
+
+  if (mismatch.length) {
+    return updateFailure(
+      payment,
+      {
+        provider: 'stripe',
+        mismatch,
+        received: {
+          sessionId: session.id,
+          paymentStatus: session.payment_status,
+          amountTotal: session.amount_total,
+          currency,
+        },
+      },
+      'failed'
+    );
+  }
+
+  const sessionForStorage = {
+    provider: 'stripe',
+    checkoutSessionId: session.id,
+    paymentIntentId: String(session.payment_intent || ''),
+    amountTotal: session.amount_total,
+    currency,
+  };
+  const mongoSession = await mongoose.startSession();
+  let claimed = null;
+  try {
+    await mongoSession.withTransaction(async () => {
+      claimed = await Payment.findOneAndUpdate(
+        { _id: payment._id, status: 'pending' },
+        {
+          $set: {
+            status: 'success',
+            paidAt: new Date(),
+            stripePaymentIntentId: String(session.payment_intent || ''),
+            gatewayValidationId: String(session.payment_intent || session.id),
+            gatewayResponse: sessionForStorage,
+          },
+        },
+        { new: true, session: mongoSession }
+      );
+      if (claimed) await fulfillPayment(claimed, mongoSession);
+    });
+  } finally {
+    await mongoSession.endSession();
+  }
+  return claimed ? Payment.findById(payment._id) : Payment.findById(payment._id);
+}
+
+async function stripeWebhook(req, res) {
+  const secret = String(process.env.STRIPE_WEBHOOK_SECRET || '').trim();
+  if (!secret) {
+    return res.status(503).json({ success: false, message: 'Stripe webhook secret is not configured.' });
+  }
+
+  let event;
+  try {
+    event = getStripeClient().webhooks.constructEvent(
+      req.body,
+      req.headers['stripe-signature'] || '',
+      secret
+    );
+  } catch (error) {
+    return res.status(400).json({ success: false, message: 'Invalid Stripe signature.' });
+  }
+
+  try {
+    if (['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.type)) {
+      const eventSession = event.data?.object || {};
+      const transactionId =
+        eventSession.metadata?.transactionId ||
+        eventSession.client_reference_id ||
+        '';
+      const payment = transactionId
+        ? await Payment.findOne({ transactionId })
+        : null;
+      if (payment) {
+        const stripe = getStripeClient();
+        const retrieved = await stripe.checkout.sessions.retrieve(eventSession.id);
+        await finalizeStripeSession(payment, retrieved);
+      }
+    } else if (event.type === 'checkout.session.expired') {
+      const eventSession = event.data?.object || {};
+      const payment = await Payment.findOne({
+        $or: [
+          { transactionId: eventSession.metadata?.transactionId || eventSession.client_reference_id || null },
+          { stripeSessionId: eventSession.id },
+        ],
+      });
+      if (payment?.status === 'pending') {
+        await updateFailure(payment, { provider: 'stripe', event: event.type }, 'failed');
+      }
+    } else if (event.type === 'checkout.session.async_payment_failed') {
+      const eventSession = event.data?.object || {};
+      const payment = await Payment.findOne({
+        $or: [
+          { transactionId: eventSession.metadata?.transactionId || eventSession.client_reference_id || null },
+          { stripeSessionId: eventSession.id },
+        ],
+      });
+      if (payment?.status === 'pending') {
+        await updateFailure(payment, { provider: 'stripe', event: event.type }, 'failed');
+      }
+    }
+  } catch (error) {
+    console.error('Stripe webhook processing failed:', error.message);
+  }
+
+  return res.status(200).json({ received: true });
+}
+
 async function paymentStatus(req, res) {
   const txId = String(req.params.transactionId || '').trim();
   const payment = await Payment.findOne({ transactionId: txId });
@@ -1427,7 +1741,48 @@ async function paymentStatus(req, res) {
   if (String(payment.user) !== String(req.user.id) && req.user.role !== 'admin') {
     return res.status(403).json({ message: 'Forbidden: you cannot inspect this transaction.' });
   }
-  return res.json({ payment: serializePayment(payment) });
+  if (payment.provider === 'stripe' && payment.status === 'pending' && payment.stripeSessionId) {
+    try {
+      const stripe = getStripeClient();
+      const retrieved = await stripe.checkout.sessions.retrieve(payment.stripeSessionId);
+      await finalizeStripeSession(payment, retrieved);
+    } catch (error) {
+      // Leave the payment pending if Stripe is unreachable; the poll may retry.
+      console.error('Stripe status reconciliation failed:', error.message);
+    }
+  }
+  const reconciled = await Payment.findById(payment._id);
+  return res.json({ payment: serializePayment(reconciled || payment) });
+}
+
+async function cancelStripeCheckout(req, res) {
+  const payment = await Payment.findOne({
+    transactionId: String(req.params.transactionId || '').trim(),
+  });
+  if (!payment) return res.status(404).json({ message: 'Payment transaction not found.' });
+  if (String(payment.user) !== String(req.user.id) && req.user.role !== 'admin') {
+    return res.status(403).json({ message: 'Forbidden: you cannot cancel this transaction.' });
+  }
+  if (payment.status === 'success') {
+    return res.json({ payment: serializePayment(payment) });
+  }
+  if (payment.status !== 'pending') {
+    return res.json({ payment: serializePayment(payment) });
+  }
+
+  try {
+    if (payment.stripeSessionId) {
+      await getStripeClient().checkout.sessions.expire(payment.stripeSessionId);
+    }
+  } catch (error) {
+    // The database cancellation is authoritative even if Stripe is unreachable.
+  }
+  const cancelled = await updateFailure(
+    payment,
+    { provider: 'stripe', message: 'Checkout cancelled by learner.' },
+    'cancelled'
+  );
+  return res.json({ payment: serializePayment(cancelled || payment) });
 }
 
 async function mySubscription(req, res) {
@@ -1547,7 +1902,7 @@ async function adminListPayments(req, res) {
   if (['pending', 'success', 'failed', 'cancelled', 'refunded'].includes(req.query.status)) {
     filter.status = req.query.status;
   }
-  if (['sslcommerz', 'mock', 'free'].includes(req.query.provider)) {
+  if (['stripe', 'sslcommerz', 'mock', 'free'].includes(req.query.provider)) {
     filter.provider = req.query.provider;
   }
   if (req.query.search && String(req.query.search).trim()) {
@@ -1613,6 +1968,40 @@ async function adminRefundPayment(req, res) {
       .json({ message: 'Only successful payments can be manually refunded.' });
   }
 
+  if (existing.provider === 'stripe') {
+    try {
+      let paymentIntentId = existing.stripePaymentIntentId;
+      const stripe = getStripeClient();
+      if (!paymentIntentId && existing.stripeSessionId) {
+        const session = await stripe.checkout.sessions.retrieve(existing.stripeSessionId);
+        paymentIntentId = session.payment_intent
+          ? String(session.payment_intent)
+          : '';
+      }
+      if (!paymentIntentId) {
+        return res.status(502).json({
+          message: 'Stripe payment intent was not found; refund was not executed.',
+        });
+      }
+      await stripe.refunds.create(
+        {
+          payment_intent: paymentIntentId,
+          metadata: {
+            transactionId: existing.transactionId,
+            paymentId: String(existing._id),
+            reason,
+          },
+        },
+        { idempotencyKey: `refund-${existing.transactionId}-${existing._id}` }
+      );
+      existing.stripePaymentIntentId = paymentIntentId;
+    } catch (error) {
+      return res.status(502).json({
+        message: `Stripe refund failed: ${error.message}`,
+      });
+    }
+  }
+
   const now = new Date();
   let updatedPayment;
   let refundLog;
@@ -1634,6 +2023,14 @@ async function adminRefundPayment(req, res) {
                 refundedBy: req.user.id,
                 refundedAt: now,
               },
+              ...(existing.provider === 'stripe'
+                ? {
+                    stripeRefund: {
+                      paymentIntentId: existing.stripePaymentIntentId,
+                      confirmed: true,
+                    },
+                  }
+                : {}),
             },
           },
         },
@@ -1649,6 +2046,7 @@ async function adminRefundPayment(req, res) {
         { $set: { status: 'refunded' } },
         { session }
       );
+      await reversePaymentEarnings(payment._id, session);
 
       if (payment.itemType === 'premium') {
         await Subscription.updateMany(
@@ -1717,7 +2115,10 @@ async function adminRefundPayment(req, res) {
   return res.json({
     payment: serializePayment(updatedPayment),
     refund: refundLog,
-    warning: 'Manual refund recorded; no external gateway transfer was executed.',
+    warning:
+      updatedPayment.provider === 'stripe'
+        ? 'Stripe refund confirmed before the database refund was recorded.'
+        : 'Manual refund recorded; no external gateway transfer was executed.',
   });
 }
 
@@ -1730,13 +2131,18 @@ module.exports = {
   cancelCallback,
   ipnCallback,
   myEnrollments,
+  completeCourseEnrollment,
   myPayments,
   receipt,
   paymentStatus,
+  cancelStripeCheckout,
+  stripeWebhook,
   mySubscription,
   instructorSales,
   adminListPayments,
   adminRefundPayment,
+  fulfillPayment,
+  reversePaymentEarnings,
   expirePendingPayments,
   reconcileExpiredPendingPayments,
 };

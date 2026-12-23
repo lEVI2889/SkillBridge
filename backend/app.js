@@ -17,6 +17,12 @@ const uploadRoutes = require('./routes/uploadRoutes');
 const reviewRoutes = require('./routes/reviewRoutes');   
 const reportRoutes = require('./routes/reportRoutes');
 const { isDevAuthEnabled } = require('./middleware/auth');
+const catalogRoutes = require('./course-api/src/routes/catalogRoutes');
+const paymentController = require('./controllers/paymentController');
+const catalogController = require('./course-api/src/controllers/catalogController');
+const { requireAuth, requireRole } = require('./middleware/auth');
+const asyncHandler = require('./utils/asyncHandler');
+const outcomesRoutes = require('./course-api/src/routes/outcomesRoutes');
 
 const app = express();
 
@@ -30,6 +36,14 @@ app.use(
     origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
     credentials: true,
   })
+);
+
+// Stripe requires the exact unparsed JSON body for signature verification.
+// This route intentionally precedes express.json() and is the only raw-body route.
+app.post(
+  '/api/payments/stripe/webhook',
+  express.raw({ type: 'application/json' }),
+  (req, res, next) => paymentController.stripeWebhook(req, res, next)
 );
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: false, limit: '256kb' }));
@@ -56,6 +70,14 @@ app.use('/api/admin/courses', adminRoutes);
 app.use('/api/uploads', uploadRoutes);
 app.use('/api/reviews', reviewRoutes);
 app.use('/api/reports', reportRoutes);
+app.use('/api/catalog', catalogRoutes);
+app.use('/api', outcomesRoutes);
+app.get(
+  '/api/recommendations',
+  requireAuth,
+  requireRole('learner'),
+  asyncHandler(catalogController.getRecommendations)
+);
 
 app.use((req, res) => {
   res.status(404).json({ message: `Route not found: ${req.method} ${req.originalUrl}` });

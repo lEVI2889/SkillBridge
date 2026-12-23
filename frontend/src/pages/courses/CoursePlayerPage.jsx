@@ -33,6 +33,8 @@ export default function CoursePlayerPage({
   const [loadedState, setLoadedState] = useState(EMPTY_SCOPED_PLAYER_STATE);
   const [loading, setLoading] = useState(false);
   const [errorState, setErrorState] = useState({ scopeKey: '', message: '' });
+  const [completionBusy, setCompletionBusy] = useState(false);
+  const [completionError, setCompletionError] = useState('');
 
   const epochRef = useRef(0);
   const abortRef = useRef(null);
@@ -67,6 +69,21 @@ export default function CoursePlayerPage({
           ? { ...prev, activeLessonKey: lessonKey }
           : prev
       );
+
+      const markCourseComplete = useCallback(async () => {
+        setCompletionBusy(true);
+        setCompletionError('');
+        try {
+          await api.completeMyCourse(id, { token: auth.token });
+          setLoadedState((current) => current.scopeKey === scopeKey
+            ? { ...current, course: { ...current.course, isCompleted: true } }
+            : current);
+        } catch (err) {
+          setCompletionError(err.message || 'Could not update course completion.');
+        } finally {
+          setCompletionBusy(false);
+        }
+      }, [id, auth.token, scopeKey]);
     },
     []
   );
@@ -431,6 +448,29 @@ export default function CoursePlayerPage({
                         <ChevronRight className="w-4 h-4" aria-hidden="true" />
                       </button>
                     </div>
+                    {!previewOnly && (
+                      <div className="pt-4 border-t border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-3">
+                        {completionError && (
+                          <p role="alert" className="font-body text-body-sm text-error">{completionError}</p>
+                        )}
+                        {course.isCompleted ? (
+                          <span className="inline-flex items-center gap-2 font-label text-label-md text-success">
+                            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                            Course completed
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={markCourseComplete}
+                            disabled={completionBusy}
+                            className="inline-flex items-center gap-2 rounded bg-light-secondary dark:bg-dark-primary px-4 py-2 font-label text-label-md text-light-on-secondary dark:text-dark-on-primary disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                            {completionBusy ? 'Saving progress…' : 'Mark course complete'}
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </>
                 )}
               </section>

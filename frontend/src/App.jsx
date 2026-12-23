@@ -28,6 +28,12 @@ import MockGatewayPage from './pages/courses/MockGatewayPage';
 import PaymentResultPage from './pages/courses/PaymentResultPage';
 import PaymentsPage from './pages/courses/PaymentsPage';
 import PremiumPage from './pages/courses/PremiumPage';
+import TrackDetailPage from './pages/courses/TrackDetailPage';
+import OutcomesPage from './pages/instructor/OutcomesPage';
+import EarningsPage from './pages/instructor/EarningsPage';
+import PayoutsPage from './pages/instructor/PayoutsPage';
+import AdminPayoutsPage from './pages/admin/AdminPayoutsPage';
+import AdminCouponsPage from './pages/admin/AdminCouponsPage';
 
 function AppShell() {
   const location = useLocation();
@@ -70,7 +76,7 @@ function AppShell() {
         if (res.user.role === 'recruiter') {
           navigate('/recruiter/jobs');
         } else if (res.user.role === 'learner') {
-          navigate('/cv');
+          navigate('/courses');
         } else if (res.user.role === 'instructor') {
           navigate('/instructor/courses');
         } else if (res.user.role === 'admin') {
@@ -176,6 +182,7 @@ function AppShell() {
         />
         <Route path="/courses" element={<CoursesCatalogPage auth={auth} />} />
         <Route path="/tracks" element={<CareerTracksPage auth={auth} />} />
+        <Route path="/tracks/:id" element={<TrackDetailPage auth={auth} />} />
         <Route path="/courses/:id" element={<CourseDetailPage auth={auth} />} />
         <Route
           path="/courses/:id/learn"
@@ -232,7 +239,7 @@ function AppShell() {
             />
           }
         />
-        <Route path="/payment/:status" element={<PaymentResultPage />} />
+        <Route path="/payment/:status" element={<PaymentResultPage auth={auth} />} />
         <Route
           path="/payments"
           element={
@@ -266,6 +273,12 @@ function AppShell() {
             />
           }
         />
+        <Route path="/instructor/outcomes" element={<OutcomesPage auth={auth} />} />
+        <Route path="/instructor/earnings" element={<EarningsPage auth={auth} />} />
+        <Route path="/instructor/payouts" element={<PayoutsPage auth={auth} />} />
+        <Route path="/admin/outcomes" element={<OutcomesPage auth={auth} />} />
+        <Route path="/admin/payouts" element={<AdminPayoutsPage auth={auth} />} />
+        <Route path="/admin/coupons" element={<AdminCouponsPage auth={auth} />} />
         <Route
           path="/instructor/courses"
           element={

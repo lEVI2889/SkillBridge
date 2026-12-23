@@ -177,7 +177,7 @@ export default function MyLearningPage({
                 <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   {subscription.status === 'active' && subscription.expiresAt
                     ? `Active through ${new Date(subscription.expiresAt).toLocaleDateString()}.`
-                    : 'Upgrade for 1-month SkillBridge Premium membership via SSLCommerz Sandbox.'}
+                    : 'Upgrade for 1-month SkillBridge Premium membership with secure card checkout.'}
                 </p>
               </div>
             </div>
