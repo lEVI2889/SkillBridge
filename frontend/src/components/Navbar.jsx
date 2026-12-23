@@ -458,7 +458,25 @@ function getWorkspaceTabs(authUser) {
         label: 'Sales',
         mobileLabel: 'Sales',
         status: 'live',
-      }
+      },
+      {
+        to: '/instructor/outcomes',
+        label: 'Outcomes',
+        mobileLabel: 'Outcomes',
+        status: 'live',
+      },
+      {
+        to: '/instructor/earnings',
+        label: 'Earnings',
+        mobileLabel: 'Earnings',
+        status: 'live',
+      },
+      {
+        to: '/instructor/payouts',
+        label: 'Payouts',
+        mobileLabel: 'Payouts',
+        status: 'live',
+      },
     );
   } else if (authUser?.role === 'admin') {
     tabs.push(
@@ -479,7 +497,25 @@ function getWorkspaceTabs(authUser) {
         label: 'Payments',
         mobileLabel: 'Payments',
         status: 'live',
-      }
+      },
+      {
+        to: '/admin/outcomes',
+        label: 'Outcomes',
+        mobileLabel: 'Outcomes',
+        status: 'live',
+      },
+      {
+        to: '/admin/payouts',
+        label: 'Payouts',
+        mobileLabel: 'Payouts',
+        status: 'live',
+      },
+      {
+        to: '/admin/coupons',
+        label: 'Coupons',
+        mobileLabel: 'Coupons',
+        status: 'live',
+      },
     );
   } else if (authUser?.role === 'learner') {
     tabs.push(
@@ -551,6 +587,15 @@ function isTabActive(pathname, tabTo) {
   if (tabTo === '/instructor/sales') {
     return pathname === '/instructor/sales' || pathname.startsWith('/instructor/sales/');
   }
+  if (tabTo === '/instructor/outcomes') {
+    return pathname === '/instructor/outcomes' || pathname.startsWith('/instructor/outcomes/');
+  }
+  if (tabTo === '/instructor/earnings') {
+    return pathname === '/instructor/earnings' || pathname.startsWith('/instructor/earnings/');
+  }
+  if (tabTo === '/instructor/payouts') {
+    return pathname === '/instructor/payouts' || pathname.startsWith('/instructor/payouts/');
+  }
   if (tabTo === '/payments') {
     return pathname === '/payments' || pathname.startsWith('/payment/');
   }
@@ -565,6 +610,15 @@ function isTabActive(pathname, tabTo) {
   }
   if (tabTo === '/admin/payments') {
     return pathname === '/admin/payments' || pathname.startsWith('/admin/payments/');
+  }
+  if (tabTo === '/admin/outcomes') {
+    return pathname === '/admin/outcomes' || pathname.startsWith('/admin/outcomes/');
+  }
+  if (tabTo === '/admin/payouts') {
+    return pathname === '/admin/payouts' || pathname.startsWith('/admin/payouts/');
+  }
+  if (tabTo === '/admin/coupons') {
+    return pathname === '/admin/coupons' || pathname.startsWith('/admin/coupons/');
   }
   if (tabTo === '/skill-gap') {
     return pathname === '/skill-gap' || pathname.startsWith('/skills/');

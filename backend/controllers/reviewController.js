@@ -63,10 +63,17 @@ async function resolveReviewTarget(targetType, targetId) {
   return null;
 }
 
-async function computeSummary(targetType, targetId) {
+async function computeSummary(targetType, targetId, { demoOnly = false, realOnly = false } = {}) {
   const objectId = new mongoose.Types.ObjectId(String(targetId));
   const [agg] = await Review.aggregate([
-    { $match: { targetType, targetId: objectId } },
+    {
+      $match: {
+        targetType,
+        targetId: objectId,
+        ...(demoOnly ? { isDemo: true } : {}),
+        ...(realOnly ? { isDemo: { $ne: true } } : {}),
+      },
+    },
     {
       $group: {
         _id: null,
@@ -86,12 +93,14 @@ async function computeSummary(targetType, targetId) {
       totalReviews: 0,
       averageRating: 0,
       breakdown: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+      isDemo: demoOnly,
     };
   }
 
   return {
     totalReviews: agg.totalReviews,
     averageRating: Math.round(agg.averageRating * 10) / 10,
+    isDemo: demoOnly,
     breakdown: {
       1: agg.r1,
       2: agg.r2,
@@ -110,10 +119,18 @@ async function listReviews(req, res, next) {
       return res.status(404).json({ message: 'Review target not found.' });
     }
 
-    const reviews = await Review.find({ targetType, targetId })
+    const allReviews = await Review.find({ targetType, targetId })
       .sort({ createdAt: -1 })
       .lean();
-    const summary = await computeSummary(targetType, targetId);
+    const hasRealReviews = targetType === 'course' && allReviews.some((review) => !review.isDemo);
+    const isDemo = targetType === 'course' && !hasRealReviews && allReviews.some((review) => review.isDemo);
+    const reviews = targetType !== 'course'
+      ? allReviews
+      : allReviews.filter((review) => (hasRealReviews ? !review.isDemo : Boolean(review.isDemo)));
+    const summary = await computeSummary(targetType, targetId, {
+      demoOnly: isDemo,
+      realOnly: targetType === 'course' && hasRealReviews,
+    });
 
     const viewerId = req.user?.id ? String(req.user.id) : null;
     const isTargetOwner = Boolean(viewerId && target.ownerId && viewerId === target.ownerId);

@@ -33,6 +33,7 @@ import {
 const INITIAL_FORM = {
   title: '',
   description: '',
+  targetRole: '',
   courses: [],
   thumbnailUrl: '',
   price: '0',
@@ -208,6 +209,7 @@ export default function InstructorTracksPage({
     setForm({
       title: track.title || '',
       description: track.description || '',
+      targetRole: track.targetRole || '',
       courses: (track.courses || []).map((c) => String(c._id || c)),
       thumbnailUrl: track.thumbnailUrl || '',
       price: track.isFree ? '0' : String(track.price ?? ''),
@@ -241,6 +243,7 @@ export default function InstructorTracksPage({
       const payload = {
         title: form.title.trim(),
         description: form.description.trim(),
+        targetRole: form.targetRole.trim(),
         courses: form.courses,
         thumbnailUrl: form.thumbnailUrl.trim(),
         isFree: Boolean(form.isFree),
@@ -528,6 +531,23 @@ export default function InstructorTracksPage({
                   onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
                   placeholder="Describe who this bundle is designed for and what skills the sequence builds (at least 20 characters)."
                   className="rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-high px-3 py-2 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-2 focus:ring-electric-teal"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="track-target-role-input"
+                  className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface"
+                >
+                  Target Role
+                </label>
+                <input
+                  id="track-target-role-input"
+                  type="text"
+                  value={form.targetRole}
+                  onChange={(e) => setForm((prev) => ({ ...prev, targetRole: e.target.value }))}
+                  placeholder="e.g. Frontend Developer"
+                  className="rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-high px-3 py-2"
                 />
               </div>
 

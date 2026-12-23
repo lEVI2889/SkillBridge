@@ -23,8 +23,11 @@ const purchaseLimiter = rateLimit({
 
 const couponRules = [
   body('code').isString().trim().isLength({ min: 3, max: 32 }),
-  body('itemType').isIn(['course', 'careerTrack']),
-  body('itemId').isMongoId(),
+  body('itemType').isIn(['course', 'careerTrack', 'premium']),
+  body('itemId')
+    .if((_value, { req }) => req.body.itemType !== 'premium')
+    .isMongoId(),
+  body('plan').optional().isIn(['monthly', 'yearly']),
 ];
 
 router.get('/pricing', asyncHandler(controller.pricing));
@@ -65,6 +68,14 @@ router.post('/callback/ipn', callbackLimiter, asyncHandler(controller.ipnCallbac
 
 router.get('/subscription/me', requireAuth, asyncHandler(controller.mySubscription));
 router.get('/status/:transactionId', requireAuth, asyncHandler(controller.paymentStatus));
+router.post(
+  '/stripe/cancel/:transactionId',
+  requireAuth,
+  requireRole('learner'),
+  param('transactionId').trim().isLength({ min: 1 }),
+  validate,
+  asyncHandler(controller.cancelStripeCheckout)
+);
 router.get(
   '/sales/mine',
   requireAuth,
@@ -88,6 +99,14 @@ router.post(
 
 router.get('/mine', requireAuth, asyncHandler(controller.myPayments));
 router.get('/enrollments', requireAuth, requireRole('learner'), asyncHandler(controller.myEnrollments));
+router.post(
+  '/enrollments/:courseId/complete',
+  requireAuth,
+  requireRole('learner'),
+  param('courseId').isMongoId(),
+  validate,
+  asyncHandler(controller.completeCourseEnrollment)
+);
 router.get(
   '/:id/receipt',
   requireAuth,

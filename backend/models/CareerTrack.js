@@ -13,6 +13,7 @@ const careerTrackSchema = new mongoose.Schema(
     },
     courses: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Course', required: true }],
     thumbnailUrl: { type: String, trim: true, default: '' },
+    targetRole: { type: String, trim: true, maxlength: 120, default: '' },
     price: {
       type: Number,
       required: true,
@@ -25,7 +26,7 @@ const careerTrackSchema = new mongoose.Schema(
     isFree: { type: Boolean, default: false, required: true },
     status: {
       type: String,
-      enum: ['draft', 'pending', 'approved', 'rejected', 'archived'],
+      enum: ['draft', 'pending', 'approved', 'published', 'rejected', 'archived'],
       default: 'draft',
       index: true,
     },

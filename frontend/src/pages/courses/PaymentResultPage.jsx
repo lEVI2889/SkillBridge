@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Clock, XCircle } from 'lucide-react';
+import { api } from '../../api/client';
 
 const STATUS_CONFIG = {
   success: {
@@ -32,13 +34,49 @@ const STATUS_CONFIG = {
   },
 };
 
-export default function PaymentResultPage() {
+export default function PaymentResultPage({ auth }) {
   const { status } = useParams();
   const [params] = useSearchParams();
-  const cfg = STATUS_CONFIG[status] || STATUS_CONFIG.failed;
+  const cfg = STATUS_CONFIG[polledStatus] || STATUS_CONFIG.failed;
   const Icon = cfg.icon;
   const paymentId = params.get('payment');
+  const transactionId = params.get('tranId');
   const freeEnrolled = params.get('enrolled') === 'true';
+  const [polledStatus, setPolledStatus] = useState(status);
+
+  useEffect(() => {
+    if (status === 'cancelled' && transactionId && auth.token) {
+      api.cancelStripeCheckout(transactionId, { token: auth.token }).catch(() => {});
+      return;
+    }
+    if (status !== 'success' || !transactionId || !auth.token) return;
+
+    let cancelled = false;
+    let attempts = 0;
+    const timer = setInterval(async () => {
+      attempts += 1;
+      try {
+        const result = await api.getPaymentStatus(transactionId, { token: auth.token });
+        const next = result?.payment?.status;
+        if (next === 'success') {
+          setPolledStatus('success');
+          clearInterval(timer);
+        } else if (next === 'failed' || next === 'cancelled') {
+          setPolledStatus(next);
+          clearInterval(timer);
+        } else if (attempts >= 15) {
+          setPolledStatus('pending');
+          clearInterval(timer);
+        }
+      } catch {
+        if (attempts >= 15 && !cancelled) setPolledStatus('pending');
+      }
+    }, 2000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [status, transactionId, auth.token]);
 
   return (
     <main className="max-w-[720px] mx-auto px-4 md:px-6 py-12">

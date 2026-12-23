@@ -155,7 +155,7 @@ async function listMine(req, res) {
 }
 
 async function listPublished(req, res) {
-  const tracks = await CareerTrack.find({ status: 'approved' })
+  const tracks = await CareerTrack.find({ status: { $in: ['approved', 'published'] } })
     .populate({
       path: 'courses',
       select:
@@ -176,7 +176,7 @@ async function listPublished(req, res) {
     );
     const allPresentAndApproved = rawOrder.every((courseId) => {
       const courseDoc = docById.get(courseId);
-      return courseDoc && courseDoc.status === 'approved';
+      return courseDoc && ['approved', 'published'].includes(courseDoc.status);
     });
 
     if (!allPresentAndApproved) continue;
@@ -188,7 +188,7 @@ async function listPublished(req, res) {
 }
 
 async function create(req, res) {
-  const { title, description, courses, thumbnailUrl = '', price, isFree = false } = req.body;
+  const { title, description, courses, thumbnailUrl = '', targetRole = '', price, isFree = false } = req.body;
   const numericPrice = validateTrackPricing(Boolean(isFree), price);
   const orderedCourseIds = await validateOwnedTrackCourses(courses, req.user.id);
 
@@ -197,6 +197,7 @@ async function create(req, res) {
     description: String(description).trim(),
     courses: orderedCourseIds,
     thumbnailUrl: String(thumbnailUrl || '').trim(),
+    targetRole: String(targetRole || '').trim(),
     price: numericPrice,
     isFree: Boolean(isFree),
     instructor: req.user.id,
@@ -226,7 +227,7 @@ async function update(req, res) {
       .json({ message: 'Only draft, rejected, or published tracks can be edited.' });
   }
 
-  const { title, description, courses, thumbnailUrl = '', price, isFree = false } = req.body;
+  const { title, description, courses, thumbnailUrl = '', targetRole = '', price, isFree = false } = req.body;
   const numericPrice = validateTrackPricing(Boolean(isFree), price);
   const orderedCourseIds = await validateOwnedTrackCourses(courses, req.user.id);
 
@@ -243,6 +244,7 @@ async function update(req, res) {
         description: String(description).trim(),
         courses: orderedCourseIds,
         thumbnailUrl: String(thumbnailUrl || '').trim(),
+        targetRole: String(targetRole || '').trim(),
         price: numericPrice,
         isFree: Boolean(isFree),
         status: 'draft',
@@ -283,7 +285,7 @@ async function remove(req, res) {
   }
 
   const hasEnrollment = Boolean(await Enrollment.exists({ careerTrack: existing._id }));
-  if (existing.status === 'approved' || hasEnrollment) {
+  if (['approved', 'published'].includes(existing.status) || hasEnrollment) {
     const archivedTrack = await CareerTrack.findOneAndUpdate(
       {
         _id: existing._id,
@@ -353,7 +355,7 @@ async function publish(req, res) {
     });
   }
 
-  const unapproved = componentCourses.filter((c) => c.status !== 'approved');
+  const unapproved = componentCourses.filter((c) => !['approved', 'published'].includes(c.status));
   if (unapproved.length > 0) {
     return res.status(400).json({
       message: `Every course in a track must be approved before publishing (${unapproved

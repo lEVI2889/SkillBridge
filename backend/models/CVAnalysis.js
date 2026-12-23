@@ -145,6 +145,11 @@ const cvAnalysisSchema = new mongoose.Schema(
       enum: ['free', 'premium'],
       default: 'free',
     },
+    demo: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
     modelUsed: {
       type: String,
       trim: true,

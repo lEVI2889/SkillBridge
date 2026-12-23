@@ -310,7 +310,7 @@ async function listMine(req, res) {
 }
 
 async function listPublished(req, res) {
-  const courses = await Course.find({ status: 'approved' })
+  const courses = await Course.find({ status: { $in: ['approved', 'published'] } })
     .select(
       'title description level skills thumbnailUrl price isFree instructor instructorName publishedAt'
     )
@@ -320,7 +320,7 @@ async function listPublished(req, res) {
 }
 
 async function getPublishedDetails(req, res) {
-  const course = await Course.findOne({ _id: req.params.id, status: 'approved' }).populate(
+  const course = await Course.findOne({ _id: req.params.id, status: { $in: ['approved', 'published'] } }).populate(
     'skills',
     'name slug category'
   );
@@ -368,7 +368,7 @@ async function update(req, res) {
   }
 
   const submitForApproval = req.body.submitForApproval === true;
-  const wasApproved = course.status === 'approved';
+  const wasApproved = ['approved', 'published'].includes(course.status);
   const resubmissionRequired = wasApproved || submitForApproval;
   const fields = courseFields(req.body);
 
@@ -414,8 +414,8 @@ async function remove(req, res) {
     status: { $ne: 'archived' },
   });
 
-  if (course.status === 'approved' || hasEnrollments || hasTrack) {
-    if (course.status === 'approved' && !course.publishedSnapshot) {
+  if (['approved', 'published'].includes(course.status) || hasEnrollments || hasTrack) {
+    if (['approved', 'published'].includes(course.status) && !course.publishedSnapshot) {
       course.publishedSnapshot = buildPublishedSnapshot(course);
     }
     course.status = 'archived';
@@ -515,20 +515,26 @@ async function learnerContent(req, res) {
     return res.status(404).json({ message: 'Published course not found.' });
   }
 
-  const enrolled = await Enrollment.exists({
+  const enrollment = await Enrollment.findOne({
     learner: req.user.id,
     course: course._id,
     status: { $in: ['active', 'completed'] },
-  });
+  }).select('status progressPercent').lean();
 
-  if (enrolled) {
+  if (enrollment) {
+    const serializeEnrollment = (source) => {
+      const serialized = serializeCourse(source);
+      serialized.isCompleted =
+        enrollment.status === 'completed' || Number(enrollment.progressPercent || 0) >= 100;
+      return serialized;
+    };
     // Serve live approved course if currently approved; otherwise serve the preserved
     // approved snapshot so re-submitted edits or archiving never lock out enrolled learners.
-    if (course.status === 'approved') {
-      return res.json({ course: serializeCourse(course), previewOnly: false });
+    if (['approved', 'published'].includes(course.status)) {
+      return res.json({ course: serializeEnrollment(course), previewOnly: false });
     }
     if (course.publishedSnapshot) {
-      const snapshotCourse = serializeCourse({
+      const snapshotCourse = serializeEnrollment({
         ...course.publishedSnapshot,
         skills: course.skills,
         status: course.status,
@@ -536,12 +542,12 @@ async function learnerContent(req, res) {
       return res.json({ course: snapshotCourse, previewOnly: false });
     }
     if (course.approvedAt || course.status === 'archived') {
-      return res.json({ course: serializeCourse(course), previewOnly: false });
+      return res.json({ course: serializeEnrollment(course), previewOnly: false });
     }
     return res.status(404).json({ message: 'Published course not found.' });
   }
 
-  if (course.status !== 'approved') {
+  if (!['approved', 'published'].includes(course.status)) {
     return res.status(404).json({ message: 'Published course not found.' });
   }
 

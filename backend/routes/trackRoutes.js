@@ -35,6 +35,7 @@ const trackBodyRules = [
     .optional({ values: 'falsy' })
     .isURL({ protocols: ['http', 'https'], require_protocol: true })
     .withMessage('Thumbnail URL must use http:// or https://.'),
+  body('targetRole').optional({ values: 'falsy' }).isString().trim().isLength({ max: 120 }),
   body('price')
     .isFloat({ min: 0 })
     .withMessage('Track price must be zero or a positive BDT amount.')
@@ -48,6 +49,14 @@ const trackBodyRules = [
 ];
 
 router.get('/', asyncHandler(controller.listPublished));
+router.get(
+  '/:id/readiness',
+  requireAuth,
+  requireRole('learner'),
+  param('id').isMongoId(),
+  validate,
+  asyncHandler(require('../course-api/src/controllers/catalogController').getTrackReadiness)
+);
 router.get('/mine', requireAuth, requireRole('instructor'), asyncHandler(controller.listMine));
 router.post(
   '/',

@@ -36,12 +36,20 @@ const couponBodyRules = [
     .withMessage('Total usage limit must be a positive whole number or null.')
     .bail()
     .customSanitizer((val) => (val === null ? null : parseInt(val, 10))),
+  body('maxUses')
+    .optional({ nullable: true })
+    .customSanitizer((val) => (val === '' || val === undefined || val === null ? null : val))
+    .custom((val) => val === null || (Number.isInteger(Number(val)) && Number(val) >= 1))
+    .withMessage('Max uses must be a positive whole number or unlimited.')
+    .bail()
+    .customSanitizer((val) => (val === null ? null : parseInt(val, 10))),
   body('perUserLimit')
     .isInt({ min: 1 })
     .withMessage('Per-user limit must be a positive whole number.')
     .bail()
     .toInt(),
   body('applicableCourses')
+    .optional()
     .isArray()
     .withMessage('Applicable courses must be provided as an array.')
     .bail()
@@ -50,6 +58,7 @@ const couponBodyRules = [
     )
     .withMessage('Each applicable course ID must be valid.'),
   body('applicableTracks')
+    .optional()
     .isArray()
     .withMessage('Applicable tracks must be provided as an array.')
     .bail()
@@ -58,13 +67,56 @@ const couponBodyRules = [
     )
     .withMessage('Each applicable track ID must be valid.'),
   body('isActive').optional().isBoolean().toBoolean(),
+  body('startsAt').optional({ values: 'falsy' }).isISO8601().toDate(),
+  body('minPurchase').optional().isFloat({ min: 0 }).toFloat(),
+  body('applicablePlans')
+    .optional()
+    .isArray()
+    .withMessage('Premium plan applicability must be an array.')
+    .bail()
+    .custom((plans) => plans.every((plan) => ['monthly', 'yearly'].includes(plan)))
+    .withMessage('Premium plans must be monthly or yearly.'),
 ];
 
+function instructorScopeOnly(req, res, next) {
+  if (req.body.scope && req.body.scope !== 'instructor') {
+    return res.status(403).json({ message: 'Only admins can create platform coupons.' });
+  }
+  return next();
+}
+
+router.get('/admin', requireAuth, requireRole('admin'), asyncHandler(controller.listAll));
+router.post(
+  '/admin',
+  requireAuth,
+  requireRole('admin'),
+  couponBodyRules,
+  validate,
+  asyncHandler(controller.createPlatform)
+);
+router.put(
+  '/admin/:id',
+  requireAuth,
+  requireRole('admin'),
+  param('id').isMongoId(),
+  couponBodyRules,
+  validate,
+  asyncHandler(controller.updatePlatform)
+);
+router.delete(
+  '/admin/:id',
+  requireAuth,
+  requireRole('admin'),
+  param('id').isMongoId(),
+  validate,
+  asyncHandler(controller.removePlatform)
+);
 router.get('/mine', requireAuth, requireRole('instructor'), asyncHandler(controller.listMine));
 router.post(
   '/',
   requireAuth,
   requireRole('instructor'),
+  instructorScopeOnly,
   couponBodyRules,
   validate,
   asyncHandler(controller.create)
@@ -73,6 +125,7 @@ router.put(
   '/:id',
   requireAuth,
   requireRole('instructor'),
+  instructorScopeOnly,
   param('id').isMongoId(),
   couponBodyRules,
   validate,

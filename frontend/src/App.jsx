@@ -36,6 +36,12 @@ import PublicProfilePage from './pages/courses/PublicProfilePage';
 import ProfileSettingsPage from './pages/courses/ProfileSettingsPage';
 import MentorshipPage from './pages/MentorshipPage';
 import MentorSetupPage from './pages/MentorSetupPage';
+import TrackDetailPage from './pages/courses/TrackDetailPage';
+import OutcomesPage from './pages/instructor/OutcomesPage';
+import EarningsPage from './pages/instructor/EarningsPage';
+import PayoutsPage from './pages/instructor/PayoutsPage';
+import AdminPayoutsPage from './pages/admin/AdminPayoutsPage';
+import AdminCouponsPage from './pages/admin/AdminCouponsPage';
 
 function AppShell() {
   const location = useLocation();
@@ -195,6 +201,7 @@ function AppShell() {
         />
         <Route path="/courses" element={<CoursesCatalogPage auth={auth} />} />
         <Route path="/tracks" element={<CareerTracksPage auth={auth} />} />
+        <Route path="/tracks/:id" element={<TrackDetailPage auth={auth} />} />
         <Route path="/courses/:id" element={<CourseDetailPage auth={auth} />} />
         <Route
           path="/courses/:id/learn"
@@ -251,7 +258,7 @@ function AppShell() {
             />
           }
         />
-        <Route path="/payment/:status" element={<PaymentResultPage />} />
+        <Route path="/payment/:status" element={<PaymentResultPage auth={auth} />} />
         <Route
           path="/payments"
           element={
@@ -285,6 +292,12 @@ function AppShell() {
             />
           }
         />
+        <Route path="/instructor/outcomes" element={<OutcomesPage auth={auth} />} />
+        <Route path="/instructor/earnings" element={<EarningsPage auth={auth} />} />
+        <Route path="/instructor/payouts" element={<PayoutsPage auth={auth} />} />
+        <Route path="/admin/outcomes" element={<OutcomesPage auth={auth} />} />
+        <Route path="/admin/payouts" element={<AdminPayoutsPage auth={auth} />} />
+        <Route path="/admin/coupons" element={<AdminCouponsPage auth={auth} />} />
         <Route
           path="/instructor/courses"
           element={

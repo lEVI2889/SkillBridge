@@ -138,6 +138,11 @@ export function ReviewSection({ targetType, targetId, targetTitle, auth }) {
               ({summary.totalReviews} {summary.totalReviews === 1 ? 'review' : 'reviews'})
             </span>
           </div>
+          {summary.isDemo && (
+            <p className="mt-2 font-body text-body-sm text-amber-700 dark:text-amber-300">
+              Sample demonstration ratings — not verified learner reviews.
+            </p>
+          )}
         </div>
 
         <button
@@ -256,6 +261,11 @@ export function ReviewSection({ targetType, targetId, targetTitle, auth }) {
                     <span className="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface">
                       {rev.reviewerName}
                     </span>
+                    {rev.isDemo && (
+                      <span className="rounded bg-amber-100 px-1.5 py-0.5 font-label text-[10px] text-amber-900">
+                        Sample review
+                      </span>
+                    )}
                     <span className="px-2 py-0.5 rounded-full bg-light-surface-container-high font-label text-label-sm uppercase">
                       {rev.reviewerRole}
                     </span>

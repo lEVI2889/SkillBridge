@@ -1,6 +1,7 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const { getJwtSecret, isDevAuthEnabled } = require('../middleware/auth');
+const User = require('../models/User');
 
 const router = express.Router();
 
@@ -41,6 +42,13 @@ const DEV_PERSONAS = [
     company: 'SkillBridge Faculty',
   },
   {
+    id: '640000000000000000000007',
+    role: 'instructor',
+    name: 'Tanvir Ahmed',
+    email: 'tanvir.ahmed@skillbridge.local',
+    company: 'SkillBridge Faculty',
+  },
+  {
     id: '640000000000000000000006',
     role: 'admin',
     name: 'Samira Tasnim (Admin)',
@@ -60,9 +68,24 @@ router.get('/dev-personas', guardDevAuth, (req, res) => {
   res.json({ personas: DEV_PERSONAS });
 });
 
-router.post('/dev-login', guardDevAuth, (req, res) => {
+router.post('/dev-login', guardDevAuth, async (req, res) => {
   const { personaId } = req.body || {};
   const persona = DEV_PERSONAS.find((p) => p.id === personaId) || DEV_PERSONAS[0];
+
+  if (persona.id === '640000000000000000000007') {
+    await User.updateOne(
+      { _id: persona.id },
+      {
+        $setOnInsert: {
+          _id: persona.id,
+          name: persona.name,
+          email: persona.email,
+          role: persona.role,
+        },
+      },
+      { upsert: true, runValidators: true }
+    );
+  }
 
   const user = {
     id: persona.id,

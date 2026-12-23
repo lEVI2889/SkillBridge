@@ -2,6 +2,27 @@ const mongoose = require('mongoose');
 
 let memoryServer = null;
 
+function withLocalReplicaSet(uri) {
+  if (process.env.NODE_ENV === 'production') return uri;
+  const replicaSet = String(process.env.MONGODB_REPLICA_SET || 'rs0').trim();
+  if (!replicaSet) return uri;
+
+  const parsed = new URL(uri);
+  if (!['localhost', '127.0.0.1', '::1'].includes(parsed.hostname)) return uri;
+  parsed.searchParams.set('replicaSet', replicaSet);
+  return parsed.toString();
+}
+
+async function assertTransactionSupport() {
+  const hello = await mongoose.connection.db.admin().command({ hello: 1 });
+  if (!hello.setName && hello.msg !== 'isdbgrid') {
+    throw new Error(
+      'MongoDB transactions are required for payments. Configure a replica set (local development: replSetName=rs0 and MONGODB_REPLICA_SET=rs0).'
+    );
+  }
+  return true;
+}
+
 /**
  * Connect to MongoDB using MONGODB_URI, or an isolated in-memory MongoDB replica set
  * when USE_IN_MEMORY_DB=true (local dev/testing, enabling multi-document transactions).
@@ -20,6 +41,8 @@ async function connectDB(uriOverride) {
     const { MongoMemoryReplSet } = require('mongodb-memory-server');
     memoryServer = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
     uri = memoryServer.getUri();
+  } else {
+    uri = withLocalReplicaSet(uri);
   }
 
   await mongoose.connect(uri);
@@ -36,4 +59,4 @@ async function disconnectDB() {
   }
 }
 
-module.exports = { connectDB, disconnectDB };
+module.exports = { connectDB, disconnectDB, assertTransactionSupport };
