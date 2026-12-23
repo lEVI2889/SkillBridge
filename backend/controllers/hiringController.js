@@ -89,7 +89,9 @@ function buildCandidateSummary(candidateId, userDoc, activeCv, skillCatalogById,
     const score =
       typeof entry.assessmentScore === 'number' && Number.isFinite(entry.assessmentScore)
         ? entry.assessmentScore
-        : null;
+        : typeof entry.scorePercent === 'number' && Number.isFinite(entry.scorePercent)
+          ? entry.scorePercent
+          : null;
 
     if (score !== null) {
       scoreSum += score;

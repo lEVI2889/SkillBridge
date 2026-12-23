@@ -111,7 +111,7 @@ export function HomepageNavbar({
           {authUser?.role === 'recruiter' && (
             <Link
               to="/recruiter/candidates"
-              className="font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
+              className="whitespace-nowrap font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
             >
               Talent Pipeline
             </Link>

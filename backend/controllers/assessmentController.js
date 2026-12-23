@@ -389,10 +389,18 @@ async function issueCertificateAndVerifiedSkills({ reqUser, course, assessment, 
           course: course._id,
           certificate: certificate._id,
           scorePercent: attempt.scorePercent,
+          assessmentScore: attempt.scorePercent,
           verifiedAt: now,
         });
-      } else if (attempt.scorePercent > user.verifiedSkills[idx].scorePercent) {
+      } else if (
+        attempt.scorePercent >
+        Math.max(
+          user.verifiedSkills[idx].scorePercent ?? -1,
+          user.verifiedSkills[idx].assessmentScore ?? -1
+        )
+      ) {
         user.verifiedSkills[idx].scorePercent = attempt.scorePercent;
+        user.verifiedSkills[idx].assessmentScore = attempt.scorePercent;
         user.verifiedSkills[idx].course = course._id;
         user.verifiedSkills[idx].certificate = certificate._id;
         user.verifiedSkills[idx].verifiedAt = now;
