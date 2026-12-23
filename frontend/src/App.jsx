@@ -6,6 +6,7 @@ import { RoleSwitcherModal } from './components/RoleSwitcherModal';
 import HomepagePage from './pages/HomepagePage';
 import JobsBoardPage from './pages/JobsBoardPage';
 import RecruiterJobsPage from './pages/RecruiterJobsPage';
+import RecruiterCandidatesPage from './pages/RecruiterCandidatesPage';
 import CVManagerPage from './pages/CVManagerPage';
 import SkillGapPage from './pages/SkillGapPage';
 import SkillDetailPage from './pages/SkillDetailPage';
@@ -163,6 +164,17 @@ function AppShell() {
           path="/recruiter/jobs"
           element={
             <RecruiterJobsPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
+        <Route
+          path="/recruiter/candidates"
+          element={
+            <RecruiterCandidatesPage
               auth={auth}
               devPersonas={devPersonas}
               onSelectPersona={handleSelectPersona}

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileText, LogOut, ShieldAlert, Sparkles } from 'lucide-react';
+import { Briefcase, FileText, LogOut, Mail, ShieldAlert, Sparkles } from 'lucide-react';
 import { api } from '../api/client';
 import CVUpload from '../components/cv/CVUpload';
 import CVList from '../components/cv/CVList';
 import CVDetail from '../components/cv/CVDetail';
 import CVAnalysisPanel from '../components/cv/CVAnalysisPanel';
+import CVTailorPanel from '../components/cv/CVTailorPanel';
+import CandidateInvitesPanel from '../components/cv/CandidateInvitesPanel';
 
 export default function CVManagerPage({
   auth,
@@ -384,6 +386,36 @@ export default function CVManagerPage({
               <Sparkles className="w-4 h-4" aria-hidden="true" />
               <span>AI CV Analyzer (Module 2)</span>
             </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'tailor'}
+              onClick={() => setActiveTab('tailor')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded font-label text-label-lg transition-colors ${
+                activeTab === 'tailor'
+                  ? 'bg-light-secondary text-light-on-secondary'
+                  : 'bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface'
+              }`}
+            >
+              <Briefcase className="w-4 h-4" aria-hidden="true" />
+              <span>Tailor &amp; Cover Letter (M3)</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'invites'}
+              onClick={() => setActiveTab('invites')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded font-label text-label-lg transition-colors ${
+                activeTab === 'invites'
+                  ? 'bg-light-secondary text-light-on-secondary'
+                  : 'bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface'
+              }`}
+            >
+              <Mail className="w-4 h-4" aria-hidden="true" />
+              <span>Interview Invites (M3)</span>
+            </button>
           </div>
 
           {activeTab === 'manage' ? (
@@ -411,9 +443,20 @@ export default function CVManagerPage({
                 />
               </div>
             </div>
-          ) : (
+          ) : activeTab === 'analyze' ? (
             <CVAnalysisPanel
               activeCV={activeCV}
+              sessionKey={sessionKey}
+              onNotify={(type, text) => handleGuardedNotify(type, text, sessionKey)}
+            />
+          ) : activeTab === 'tailor' ? (
+            <CVTailorPanel
+              activeCV={activeCV}
+              sessionKey={sessionKey}
+              onNotify={(type, text) => handleGuardedNotify(type, text, sessionKey)}
+            />
+          ) : (
+            <CandidateInvitesPanel
               sessionKey={sessionKey}
               onNotify={(type, text) => handleGuardedNotify(type, text, sessionKey)}
             />

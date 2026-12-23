@@ -108,6 +108,14 @@ export function HomepageNavbar({
           >
             Recruiter Workspace
           </Link>
+          {authUser?.role === 'recruiter' && (
+            <Link
+              to="/recruiter/candidates"
+              className="font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
+            >
+              Talent Pipeline
+            </Link>
+          )}
           <Link
             to="/cv"
             className="whitespace-nowrap font-label text-label-lg text-coral-accent hover:underline transition-colors duration-state-change"
@@ -299,6 +307,15 @@ export function HomepageNavbar({
             >
               Recruiter Workspace
             </Link>
+            {authUser?.role === 'recruiter' && (
+              <Link
+                to="/recruiter/candidates"
+                onClick={() => setMobileMenuOpen(false)}
+                className="py-1 font-label text-label-lg text-coral-accent"
+              >
+                Talent Pipeline
+              </Link>
+            )}
             <Link
               to="/cv"
               onClick={() => setMobileMenuOpen(false)}
@@ -408,6 +425,14 @@ const BASE_WORKSPACE_TABS = [
 
 function getWorkspaceTabs(authUser) {
   const tabs = [...BASE_WORKSPACE_TABS];
+  if (authUser?.role === 'recruiter') {
+    tabs.push({
+      to: '/recruiter/candidates',
+      label: 'Talent Pipeline',
+      mobileLabel: 'Talent',
+      status: 'live',
+    });
+  }
   if (authUser?.role === 'instructor') {
     tabs.push(
       {

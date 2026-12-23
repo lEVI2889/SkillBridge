@@ -351,3 +351,22 @@ npm --prefix backend run import:adzuna -- --country=gb --what="software engineer
 - `frontend/src/pages/CVManagerPage.jsx`: Added `CV & Skills (Module 1)` and `AI CV Analyzer (Module 2)` workspace tabs.
 - `frontend/src/pages/SkillDetailPage.jsx` & `frontend/src/App.jsx`: Added `/skills/:slug` route for suggested skill links.
 - `frontend/tests/cvAnalysisClient.test.mjs` & `backend/tests/cvAnalysis.test.js`: Added mocked OpenAI integration and client tests.
+
+---
+
+## 17. Module 3 Member 1 Addition — Job-Tailored Application Studio (Tier A) & Anonymized Hiring Pipeline (Tier B) (`feature/m3-cv-tailor-and-hiring-pipeline`)
+
+### Tier A — Tailored CV Summary, Rewritten Bullets, Cover Letter & PDF Export (`/api/tailor`)
+- `backend/models/TailoredDocument.js`: Stores generated application documents (`userId`, `cvId`, `cvName`, `cvVersion`, `jobId`, `jobTitle`, `companyName`, `title`, `tailoredSummary`, `rewrittenBullets[]`, `coverLetter`, `tone`, `language`, `modelUsed`) in `tailoreddocuments`.
+- `backend/services/tailorGenerator.js`: Calls OpenAI-compatible Chat Completions (`OPENAI_API_KEY`, optional `OPENAI_BASE_URL`, `OPENAI_MODEL`, `response_format: { type: 'json_object' }`) to tailor the learner's Active CV for a selected `JobPost`, and provides `renderTailoredDocumentPdf()` via `pdfkit` (`application/pdf` attachment stream).
+- `backend/controllers/tailorController.js` & `backend/routes/tailorRoutes.js`: Learner-authenticated CRUD (`POST /api/tailor/generate`, `GET /api/tailor`, `GET /api/tailor/:id`, `PUT /api/tailor/:id`, `DELETE /api/tailor/:id`, `GET /api/tailor/:id/pdf`) enforcing CV & document ownership (`403`).
+- `frontend/src/components/cv/CVTailorPanel.jsx` (mounted as `Tailor & Cover Letter (M3)` tab inside `CVManagerPage.jsx`): Job picker, tone/language selectors, editable summary/bullets/cover letter studio, save/delete with inline confirm, and PDF export.
+
+### Tier B — Anonymized Candidate Search, Invites & Hiring Outcomes (`/api/hiring`)
+- `backend/models/HiringPipeline.js`: Tracks `(recruiter, candidate, job)` pipeline lifecycle (`shortlisted | invited | interviewed | hired | rejected`), `inviteMessage`, `interviewScheduledAt`, `candidateResponse` (`none | pending | accepted | declined`), `outcomeNotes`, and timestamps in `hiringpipelines`.
+- `backend/controllers/hiringController.js` & `backend/routes/hiringRoutes.js`:
+  - **Recruiter endpoints (`requireRole('recruiter')`):** `GET /api/hiring/candidates` (weighted ranking via `jobMatcher.js`, filters by `jobId`, `verifiedSkillIds`, `minAssessmentScore`, `minMatch`, and non-identifying `q` on role/skills), `GET /api/hiring/pipeline`, `POST /api/hiring/shortlist`, `POST /api/hiring/pipeline/:id/invite`, `PATCH /api/hiring/pipeline/:id/outcome` (requires `candidateResponse === 'accepted'` for `'interviewed'`/`'hired'`), `DELETE /api/hiring/pipeline/:id`.
+  - **Privacy Guarantee:** Candidate identity uses deterministic SHA-256 `Candidate #XXXXXX` labels; `contactDetails` (`name`, `email`) stay `null` until that specific pipeline record has `candidateResponse === 'accepted'`.
+  - **Learner endpoints (`requireRole('learner')`):** `GET /api/hiring/my-invites`, `PATCH /api/hiring/my-invites/:id/respond` (`accepted` / `declined`).
+- `frontend/src/pages/RecruiterCandidatesPage.jsx` (`/recruiter/candidates`), `frontend/src/components/cv/CandidateInvitesPanel.jsx` (`Interview Invites (M3)` tab inside `CVManagerPage.jsx`), `Navbar.jsx`, and `App.jsx`: Complete recruiter search/pipeline workspace and learner invite consent UI.
+- `backend/tests/tailor.test.js`, `backend/tests/hiringPipeline.test.js`, & `frontend/tests/module3Client.test.mjs`: Automated integration & client tests.
