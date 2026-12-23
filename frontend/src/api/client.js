@@ -376,4 +376,132 @@ export const api = {
       `/api/reports/admin/${encodeURIComponent(targetType)}/${encodeURIComponent(targetId)}`,
       { ...opts, method: 'PATCH', body: payload }
     ),
+// Tier A (Member 4): Learning Progress & Notes (/api/learning)
+  getMyLearning: (opts = {}) => request('/api/learning/my-courses', opts),
+  getCourseLearningState: (courseId, opts = {}) =>
+    request(`/api/learning/courses/${encodeURIComponent(courseId)}`, opts),
+  updateLessonProgress: (courseId, lessonId, payload, opts = {}) =>
+    request(
+      `/api/learning/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}`,
+      { ...opts, method: 'PUT', body: payload }
+    ),
+  addLessonNote: (courseId, lessonId, payload, opts = {}) =>
+    request(
+      `/api/learning/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/notes`,
+      { ...opts, method: 'POST', body: payload }
+    ),
+  updateLessonNote: (courseId, lessonId, noteId, payload, opts = {}) =>
+    request(
+      `/api/learning/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/notes/${encodeURIComponent(noteId)}`,
+      { ...opts, method: 'PUT', body: payload }
+    ),
+  deleteLessonNote: (courseId, lessonId, noteId, opts = {}) =>
+    request(
+      `/api/learning/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/notes/${encodeURIComponent(noteId)}`,
+      { ...opts, method: 'DELETE' }
+    ),
+
+  // Tier A (Member 4): Timed Skill Assessments (/api/assessments)
+  getManagedAssessment: (courseId, opts = {}) =>
+    request(`/api/assessments/course/${encodeURIComponent(courseId)}/manage`, opts),
+  upsertManagedAssessment: (courseId, payload, opts = {}) =>
+    request(`/api/assessments/course/${encodeURIComponent(courseId)}/manage`, {
+      ...opts,
+      method: 'PUT',
+      body: payload,
+    }),
+  getAssessmentSummary: (courseId, opts = {}) =>
+    request(`/api/assessments/course/${encodeURIComponent(courseId)}`, opts),
+  startAssessmentAttempt: (courseId, opts = {}) =>
+    request(`/api/assessments/course/${encodeURIComponent(courseId)}/start`, {
+      ...opts,
+      method: 'POST',
+    }),
+  submitAssessmentAttempt: (attemptId, answers, opts = {}) =>
+    request(`/api/assessments/attempts/${encodeURIComponent(attemptId)}/submit`, {
+      ...opts,
+      method: 'POST',
+      body: { answers },
+    }),
+
+  // Tier A (Member 4): Certificates & Public Verification (/api/certificates)
+  getMyCertificates: (opts = {}) => request('/api/certificates/mine', opts),
+  verifyCertificate: (code, opts = {}) =>
+    request(`/api/certificates/${encodeURIComponent(code)}/verify`, opts),
+  getCertificatePdfBlob: (code, inline = false, opts = {}) =>
+    fetchBlob(
+      `/api/certificates/${encodeURIComponent(code)}/pdf${inline ? '?inline=1' : ''}`,
+      opts
+    ),
+
+  // Tier A (Member 4): Public Profiles & Verified Skills (/api/profiles)
+  getMyProfile: (opts = {}) => request('/api/profiles/me', opts),
+  updateMyProfile: (payload, opts = {}) =>
+    request('/api/profiles/me', { ...opts, method: 'PUT', body: payload }),
+  getPublicProfile: (slug, opts = {}) =>
+    request(`/api/profiles/${encodeURIComponent(slug)}`, opts),
+  // Tier B (Member 4): Mentorship & Google Calendar (/api/mentorship)
+  listMentors: (params = {}, opts = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value).trim() !== '') {
+        qs.set(key, String(value));
+      }
+    });
+    const query = qs.toString();
+    return request(`/api/mentorship/mentors${query ? `?${query}` : ''}`, opts);
+  },
+  getMentorBySlug: (slug, opts = {}) =>
+    request(`/api/mentorship/mentors/${encodeURIComponent(slug)}`, opts),
+  getMentorSlots: (slug, params = {}, opts = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value).trim() !== '') {
+        qs.set(key, String(value));
+      }
+    });
+    const query = qs.toString();
+    return request(`/api/mentorship/mentors/${encodeURIComponent(slug)}/slots${query ? `?${query}` : ''}`, opts);
+  },
+  getMyMentorProfile: (opts = {}) => request('/api/mentorship/mentor/profile', opts),
+  saveMyMentorProfile: (payload, opts = {}) =>
+    request('/api/mentorship/mentor/profile', { ...opts, method: 'PUT', body: payload }),
+  createMentorshipSession: (payload, opts = {}) =>
+    request('/api/mentorship/sessions', { ...opts, method: 'POST', body: payload }),
+  listMentorshipSessions: (params = {}, opts = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value).trim() !== '') {
+        qs.set(key, String(value));
+      }
+    });
+    const query = qs.toString();
+    return request(`/api/mentorship/sessions${query ? `?${query}` : ''}`, opts);
+  },
+  updateMentorshipSessionStatus: (id, payload, opts = {}) =>
+    request(`/api/mentorship/sessions/${encodeURIComponent(id)}/status`, {
+      ...opts,
+      method: 'PATCH',
+      body: payload,
+    }),
+  rescheduleMentorshipSession: (id, payload, opts = {}) =>
+    request(`/api/mentorship/sessions/${encodeURIComponent(id)}/reschedule`, {
+      ...opts,
+      method: 'PATCH',
+      body: payload,
+    }),
+  syncMentorshipSessionCalendar: (id, opts = {}) =>
+    request(`/api/mentorship/sessions/${encodeURIComponent(id)}/sync-calendar`, {
+      ...opts,
+      method: 'POST',
+    }),
+  getMentorshipSessionIcsBlob: (id, opts = {}) =>
+    fetchBlob(`/api/mentorship/sessions/${encodeURIComponent(id)}/ics`, opts),
+  getGoogleCalendarStatus: (opts = {}) => request('/api/mentorship/google/status', opts),
+  startGoogleCalendarConnect: (returnTo = '/mentorship', opts = {}) =>
+    request('/api/mentorship/google/connect', { ...opts, method: 'POST', body: { returnTo } }),
+  updateGoogleCalendarSettings: (payload, opts = {}) =>
+    request('/api/mentorship/google/settings', { ...opts, method: 'PATCH', body: payload }),
+  disconnectGoogleCalendar: (opts = {}) =>
+    request('/api/mentorship/google/disconnect', { ...opts, method: 'DELETE' }),
 };

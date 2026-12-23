@@ -2,9 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertCircle,
+  Award,
   BookOpen,
   CheckCircle2,
+  ClipboardCheck,
   Crown,
+  Globe,
   PlayCircle,
   Receipt,
   RefreshCw,
@@ -17,6 +20,7 @@ import { buildRoleScopeKey, getScopedSlice } from '../../utils/paymentSessionSco
 const EMPTY_MY_LEARNING = Object.freeze({
   enrollments: [],
   subscription: { status: 'inactive', expiresAt: null },
+  learningByCourseId: {},
 });
 
 export default function MyLearningPage({
@@ -31,6 +35,8 @@ export default function MyLearningPage({
   });
   const [loading, setLoading] = useState(false);
   const [errorState, setErrorState] = useState({ scopeKey: '', message: '' });
+  const [pdfError, setPdfError] = useState('');
+  const [downloadingCode, setDownloadingCode] = useState('');
 
   const epochRef = useRef(0);
   const abortRef = useRef(null);
@@ -46,7 +52,7 @@ export default function MyLearningPage({
   const activeScopeRef = useRef(scopeKey);
   activeScopeRef.current = scopeKey;
 
-  const { enrollments, subscription } = useMemo(
+  const { enrollments, subscription, learningByCourseId } = useMemo(
     () => getScopedSlice(loadedState, scopeKey, EMPTY_MY_LEARNING),
     [loadedState, scopeKey]
   );
@@ -57,6 +63,8 @@ export default function MyLearningPage({
     const requestScopeKey = scopeKey;
     setLoadedState({ scopeKey: '', data: EMPTY_MY_LEARNING });
     setErrorState({ scopeKey: requestScopeKey, message: '' });
+    setPdfError('');
+    setDownloadingCode('');
 
     if (!isLearner || !requestScopeKey) {
       setLoading(false);
@@ -69,10 +77,22 @@ export default function MyLearningPage({
 
     setLoading(true);
     try {
-      const res = await api.getMyEnrollments({
-        signal: controller.signal,
-        token: auth.token,
-      });
+      const [res, learningRes] = await Promise.all([
+        api.getMyEnrollments({
+          signal: controller.signal,
+          token: auth.token,
+        }),
+        api
+          .getMyLearning({
+            signal: controller.signal,
+            token: auth.token,
+          })
+          .catch((learningErr) => {
+            if (learningErr?.name === 'AbortError') throw learningErr;
+            return { items: [] };
+          }),
+      ]);
+
       if (
         controller.signal.aborted ||
         epoch !== epochRef.current ||
@@ -80,11 +100,20 @@ export default function MyLearningPage({
       ) {
         return;
       }
+
+      const nextLearningByCourseId = {};
+      for (const item of Array.isArray(learningRes?.items) ? learningRes.items : []) {
+        if (item?.course?._id) {
+          nextLearningByCourseId[String(item.course._id)] = item;
+        }
+      }
+
       setLoadedState({
         scopeKey: requestScopeKey,
         data: {
           enrollments: Array.isArray(res.enrollments) ? res.enrollments : [],
           subscription: res.subscription || { status: 'inactive', expiresAt: null },
+          learningByCourseId: nextLearningByCourseId,
         },
       });
     } catch (err) {
@@ -113,6 +142,27 @@ export default function MyLearningPage({
     return () => abortRef.current?.abort();
   }, [loadEnrollments]);
 
+  async function handleDownloadPdf(code) {
+    if (!code || downloadingCode) return;
+    setPdfError('');
+    setDownloadingCode(code);
+    try {
+      const blob = await api.getCertificatePdfBlob(code, false, { token: auth.token });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `SkillBridge-Certificate-${code}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setPdfError(err.message || 'Could not download certificate PDF.');
+    } finally {
+      setDownloadingCode('');
+    }
+  }
+
   return (
     <main className="max-w-[1200px] mx-auto px-4 md:px-6 py-8 flex flex-col gap-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-light-outline-variant dark:border-dark-outline-variant pb-5">
@@ -124,7 +174,8 @@ export default function MyLearningPage({
             My Learning
           </h1>
           <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            Resume your enrolled courses, check preserved course access, and manage your SkillBridge membership.
+            Resume your enrolled courses, track progress, take timed assessments, and access your
+            verified certificates.
           </p>
         </div>
 
@@ -136,13 +187,22 @@ export default function MyLearningPage({
             Browse Catalog
           </Link>
           {isLearner && (
-            <Link
-              to="/payments"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md text-light-on-surface dark:text-dark-on-surface"
-            >
-              <Receipt className="w-4 h-4" aria-hidden="true" />
-              <span>Payments & Receipts</span>
-            </Link>
+            <>
+              <Link
+                to="/profile"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded border border-teal-500/70 font-label text-label-md text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/30"
+              >
+                <Globe className="w-4 h-4" aria-hidden="true" />
+                <span>My Profile & Certificates</span>
+              </Link>
+              <Link
+                to="/payments"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md text-light-on-surface dark:text-dark-on-surface"
+              >
+                <Receipt className="w-4 h-4" aria-hidden="true" />
+                <span>Payments & Receipts</span>
+              </Link>
+            </>
           )}
         </div>
       </div>
@@ -189,6 +249,15 @@ export default function MyLearningPage({
               {subscription.status === 'active' ? 'Extend Premium' : 'Upgrade to Premium'}
             </Link>
           </section>
+
+          {pdfError && (
+            <div
+              role="alert"
+              className="rounded-md border border-error/50 bg-light-error-container px-4 py-3 text-sm text-light-on-error-container"
+            >
+              {pdfError}
+            </div>
+          )}
 
           {loading ? (
             <div className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container p-8 text-center font-body text-body-md text-light-on-surface-variant">
@@ -240,6 +309,16 @@ export default function MyLearningPage({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {enrollments.map((entry) => {
                 const course = entry.course;
+                const courseIdStr = course?._id ? String(course._id) : '';
+                const learningItem = courseIdStr ? learningByCourseId[courseIdStr] : null;
+                const progressPercent =
+                  learningItem?.progressPercent ?? entry.progressPercent ?? 0;
+                const completedCount = learningItem?.completedCount ?? null;
+                const totalLessons = learningItem?.totalLessons ?? null;
+                const certificate = learningItem?.certificate || null;
+                const assessment = learningItem?.assessment || null;
+                const bestScore = learningItem?.bestScorePercent;
+
                 const isActiveAccess = ['active', 'completed'].includes(entry.status);
                 const preservedNonApproved =
                   isActiveAccess && course && course.status !== 'approved';
@@ -261,18 +340,27 @@ export default function MyLearningPage({
                       )}
 
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-label text-label-sm capitalize ${
-                            isActiveAccess
-                              ? 'bg-success/20 text-success dark:text-emerald-300'
-                              : 'bg-light-error-container text-light-on-error-container'
-                          }`}
-                        >
-                          {isActiveAccess && (
-                            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-label text-label-sm capitalize ${
+                              isActiveAccess
+                                ? 'bg-success/20 text-success dark:text-emerald-300'
+                                : 'bg-light-error-container text-light-on-error-container'
+                            }`}
+                          >
+                            {isActiveAccess && (
+                              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            )}
+                            <span>{entry.status}</span>
+                          </span>
+
+                          {certificate && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-teal-500/15 text-teal-700 dark:text-teal-300 font-label text-[11px]">
+                              <Award className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Certified · {certificate.scorePercent}%</span>
+                            </span>
                           )}
-                          <span>{entry.status}</span>
-                        </span>
+                        </div>
 
                         {preservedNonApproved && (
                           <span
@@ -291,26 +379,103 @@ export default function MyLearningPage({
                         {course?.description || 'Course details preserved for your enrollment.'}
                       </p>
 
+                      {isActiveAccess && (
+                        <div className="space-y-1.5 pt-1">
+                          <div className="flex items-center justify-between gap-2 font-mono text-label-sm text-light-on-surface-variant">
+                            <span>
+                              {totalLessons !== null && completedCount !== null
+                                ? `${completedCount}/${totalLessons} lessons`
+                                : 'Progress'}
+                            </span>
+                            <span>{progressPercent}%</span>
+                          </div>
+                          <div
+                            role="progressbar"
+                            aria-valuenow={progressPercent}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            className="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high overflow-hidden"
+                          >
+                            <div
+                              className="h-full rounded-full bg-teal-600 dark:bg-teal-400 transition-all duration-300"
+                              style={{ width: `${progressPercent}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+
                       <p className="font-mono text-label-sm text-light-on-surface-variant">
-                        {entry.progressPercent || 0}% complete · Enrolled{' '}
-                        {new Date(entry.enrolledAt).toLocaleDateString()}
+                        Enrolled {new Date(entry.enrolledAt).toLocaleDateString()}
                         {entry.careerTrack ? ` · Track: ${entry.careerTrack.title}` : ''}
+                        {bestScore !== null && bestScore !== undefined
+                          ? ` · Best quiz: ${bestScore}%`
+                          : ''}
                       </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-light-outline-variant dark:border-dark-outline-variant">
+                    <div className="flex flex-col gap-2.5 pt-3 border-t border-light-outline-variant dark:border-dark-outline-variant">
                       {course?._id && isActiveAccess ? (
                         <>
-                          <span className="font-mono text-label-sm text-coral-accent dark:text-dark-primary">
-                            {formatBdtPrice(course.price, course.isFree)}
-                          </span>
-                          <Link
-                            to={`/courses/${course._id}/learn`}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-light-secondary dark:bg-dark-primary text-light-on-secondary dark:text-dark-on-primary font-label text-label-md hover:opacity-90"
-                          >
-                            <PlayCircle className="w-4 h-4" aria-hidden="true" />
-                            <span>Open Course Player</span>
-                          </Link>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-mono text-label-sm text-coral-accent dark:text-dark-primary">
+                              {formatBdtPrice(course.price, course.isFree)}
+                            </span>
+                            <Link
+                              to={`/courses/${course._id}/learn`}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-light-secondary dark:bg-dark-primary text-light-on-secondary dark:text-dark-on-primary font-label text-label-md hover:opacity-90"
+                            >
+                              <PlayCircle className="w-4 h-4" aria-hidden="true" />
+                              <span>Open Course Player</span>
+                            </Link>
+                          </div>
+
+                          {(assessment || certificate) && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              {assessment && (
+                                <Link
+                                  to={`/courses/${course._id}/assessment`}
+                                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-label transition ${
+                                    !certificate && progressPercent === 100
+                                      ? 'bg-teal-600 text-white hover:bg-teal-700'
+                                      : 'border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:border-coral-accent'
+                                  }`}
+                                >
+                                  <ClipboardCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>
+                                    {certificate
+                                      ? 'Retake Assessment'
+                                      : progressPercent === 100
+                                        ? 'Take Assessment'
+                                        : 'Assessment (Finish 100%)'}
+                                  </span>
+                                </Link>
+                              )}
+
+                              {certificate && (
+                                <>
+                                  <Link
+                                    to={`/verify/${certificate.certificateCode}`}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-emerald-600 text-white text-xs font-label hover:bg-emerald-700"
+                                  >
+                                    <Award className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>View Certificate</span>
+                                  </Link>
+                                  <button
+                                    type="button"
+                                    disabled={downloadingCode === certificate.certificateCode}
+                                    onClick={() => handleDownloadPdf(certificate.certificateCode)}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-light-outline-variant dark:border-dark-outline-variant text-xs font-label hover:border-teal-500 disabled:opacity-60"
+                                  >
+                                    <span>
+                                      {downloadingCode === certificate.certificateCode
+                                        ? 'Downloading...'
+                                        : 'PDF'}
+                                    </span>
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          )}
                         </>
                       ) : course?._id ? (
                         <Link

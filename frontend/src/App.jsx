@@ -28,6 +28,13 @@ import MockGatewayPage from './pages/courses/MockGatewayPage';
 import PaymentResultPage from './pages/courses/PaymentResultPage';
 import PaymentsPage from './pages/courses/PaymentsPage';
 import PremiumPage from './pages/courses/PremiumPage';
+import CourseAssessmentPage from './pages/courses/CourseAssessmentPage';
+import InstructorAssessmentPage from './pages/courses/InstructorAssessmentPage';
+import CertificateVerifyPage from './pages/courses/CertificateVerifyPage';
+import PublicProfilePage from './pages/courses/PublicProfilePage';
+import ProfileSettingsPage from './pages/courses/ProfileSettingsPage';
+import MentorshipPage from './pages/MentorshipPage';
+import MentorSetupPage from './pages/MentorSetupPage';
 
 function AppShell() {
   const location = useLocation();
@@ -372,6 +379,49 @@ function AppShell() {
           path="/skills/:slug"
           element={
             <SkillDetailPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
+        {/* Tier A (Member 4): Assessments, Certificates & Public Profiles */}
+        <Route path="/courses/:id/assessment" element={<CourseAssessmentPage auth={auth} />} />
+        <Route
+          path="/instructor/courses/:id/assessment"
+          element={<InstructorAssessmentPage auth={auth} />}
+        />
+        <Route path="/verify" element={<CertificateVerifyPage />} />
+        <Route path="/verify/:code" element={<CertificateVerifyPage />} />
+        <Route
+          path="/profile"
+          element={
+            <ProfileSettingsPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
+        <Route path="/profile/:slug" element={<PublicProfilePage />} />
+        {/* Tier B (Member 4): Mentorship & Google Calendar */}
+        <Route
+          path="/mentorship"
+          element={
+            <MentorshipPage
+              auth={auth}
+              devPersonas={devPersonas}
+              onSelectPersona={handleSelectPersona}
+              onSignOut={handleSignOut}
+            />
+          }
+        />
+        <Route
+          path="/mentorship/setup"
+          element={
+            <MentorSetupPage
               auth={auth}
               devPersonas={devPersonas}
               onSelectPersona={handleSelectPersona}

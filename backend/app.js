@@ -16,6 +16,11 @@ const adminRoutes = require('./routes/adminRoutes');
 const uploadRoutes = require('./routes/uploadRoutes');
 const reviewRoutes = require('./routes/reviewRoutes');   
 const reportRoutes = require('./routes/reportRoutes');
+const learningRoutes = require('./routes/learningRoutes');
+const assessmentRoutes = require('./routes/assessmentRoutes');
+const certificateRoutes = require('./routes/certificateRoutes');
+const profileRoutes = require('./routes/profileRoutes');
+const mentorshipRoutes = require('./routes/mentorshipRoutes');
 const { isDevAuthEnabled } = require('./middleware/auth');
 
 const app = express();
@@ -56,6 +61,11 @@ app.use('/api/admin/courses', adminRoutes);
 app.use('/api/uploads', uploadRoutes);
 app.use('/api/reviews', reviewRoutes);
 app.use('/api/reports', reportRoutes);
+app.use('/api/learning', learningRoutes);
+app.use('/api/assessments', assessmentRoutes);
+app.use('/api/certificates', certificateRoutes);
+app.use('/api/profiles', profileRoutes);
+app.use('/api/mentorship', mentorshipRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ message: `Route not found: ${req.method} ${req.originalUrl}` });
