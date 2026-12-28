@@ -1,6 +1,8 @@
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
+const mongoose = require('mongoose');
+const { connectDB } = require('./config/db');
 
 const authRoutes = require('./routes/authRoutes');
 const skillRoutes = require('./routes/skillRoutes');
@@ -31,6 +33,27 @@ const asyncHandler = require('./utils/asyncHandler');
 const outcomesRoutes = require('./course-api/src/routes/outcomesRoutes');
 
 const app = express();
+app.set('trust proxy', 1);
+
+function getAllowedOrigins() {
+  const raw = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
+  const origins = raw
+    .split(',')
+    .map((item) => item.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+  if (process.env.VERCEL_URL) {
+    const normalizedVercelHost = process.env.VERCEL_URL.trim()
+      .replace(/^https?:\/\//, '')
+      .replace(/\/+$/, '');
+    if (normalizedVercelHost) {
+      const vercelOrigin = `https://${normalizedVercelHost}`;
+      if (!origins.includes(vercelOrigin)) {
+        origins.push(vercelOrigin);
+      }
+    }
+  }
+  return origins;
+}
 
 app.use(
   helmet({
@@ -39,7 +62,15 @@ app.use(
 );
 app.use(
   cors({
-    origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
+    origin(origin, callback) {
+      if (!origin) return callback(null, true);
+      const allowedOrigins = getAllowedOrigins();
+      const normalized = origin.trim().replace(/\/+$/, '');
+      if (allowedOrigins.includes(normalized)) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
     credentials: true,
   })
 );
@@ -49,6 +80,7 @@ app.use(
 app.post(
   '/api/payments/stripe/webhook',
   express.raw({ type: 'application/json' }),
+  ensureDbConnection,
   (req, res, next) => paymentController.stripeWebhook(req, res, next)
 );
 app.use(express.json({ limit: '2mb' }));
@@ -61,6 +93,22 @@ app.get('/api/health', (req, res) => {
     devAuthEnabled: isDevAuthEnabled(),
   });
 });
+
+async function ensureDbConnection(req, res, next) {
+  if (
+    mongoose.connection.readyState !== 1 &&
+    (Boolean(process.env.VERCEL) || Boolean(process.env.MONGODB_URI))
+  ) {
+    try {
+      await connectDB();
+    } catch (err) {
+      return next(err);
+    }
+  }
+  return next();
+}
+
+app.use('/api', ensureDbConnection);
 
 app.use('/api/auth', authRoutes);
 app.use('/api/skills', skillRoutes);

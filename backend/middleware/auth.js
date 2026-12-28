@@ -11,6 +11,9 @@ function getJwtSecret() {
 }
 
 function isDevAuthEnabled() {
+  if (String(process.env.ALLOW_DEMO_AUTH || '').trim().toLowerCase() === 'true') {
+    return true;
+  }
   if (process.env.NODE_ENV === 'production') {
     return false;
   }

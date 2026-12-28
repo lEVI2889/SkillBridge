@@ -1,11 +1,14 @@
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 
 function getUploadDir() {
   const configured = process.env.CV_UPLOAD_DIR
     ? path.resolve(process.env.CV_UPLOAD_DIR)
-    : path.join(__dirname, '..', 'private_uploads');
+    : process.env.VERCEL
+      ? path.join(os.tmpdir(), 'skillbridge-private-uploads')
+      : path.join(__dirname, '..', 'private_uploads');
   if (!fs.existsSync(configured)) {
     fs.mkdirSync(configured, { recursive: true });
   }

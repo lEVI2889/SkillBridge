@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 
 let memoryServer = null;
+let connectPromise = null;
 
 function withLocalReplicaSet(uri) {
   if (process.env.NODE_ENV === 'production') return uri;
@@ -32,24 +33,33 @@ async function connectDB(uriOverride) {
     return mongoose.connection;
   }
 
-  let uri = uriOverride || process.env.MONGODB_URI;
+  if (!connectPromise) {
+    connectPromise = (async () => {
+      let uri = uriOverride || process.env.MONGODB_URI;
 
-  if (!uri || process.env.USE_IN_MEMORY_DB === 'true') {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('MONGODB_URI is required in production.');
-    }
-    const { MongoMemoryReplSet } = require('mongodb-memory-server');
-    memoryServer = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
-    uri = memoryServer.getUri();
-  } else {
-    uri = withLocalReplicaSet(uri);
+      if (!uri || process.env.USE_IN_MEMORY_DB === 'true') {
+        if (process.env.NODE_ENV === 'production') {
+          throw new Error('MONGODB_URI is required in production.');
+        }
+        const { MongoMemoryReplSet } = require('mongodb-memory-server');
+        memoryServer = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+        uri = memoryServer.getUri();
+      } else {
+        uri = withLocalReplicaSet(uri);
+      }
+
+      await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 });
+      return mongoose.connection;
+    })().finally(() => {
+      connectPromise = null;
+    });
   }
 
-  await mongoose.connect(uri);
-  return mongoose.connection;
+  return connectPromise;
 }
 
 async function disconnectDB() {
+  connectPromise = null;
   if (mongoose.connection.readyState !== 0) {
     await mongoose.disconnect();
   }

@@ -1,10 +1,14 @@
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const crypto = require('crypto');
 
 function getStorePath() {
   if (process.env.FORUM_STORE_PATH) {
     return path.resolve(process.env.FORUM_STORE_PATH);
+  }
+  if (process.env.VERCEL) {
+    return path.join(os.tmpdir(), 'skillbridge-forum-store.json');
   }
   return path.join(__dirname, 'forum-store.json');
 }
