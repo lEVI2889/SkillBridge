@@ -257,6 +257,30 @@ export const api = {
       body: { decision },
     }),
 
+  // AI Mock Interview Coach — Module 3 (/api/mock-interviews)
+  startMockInterview: (payload, opts = {}) =>
+    request('/api/mock-interviews/start', { ...opts, method: 'POST', body: payload }),
+  listMockInterviews: (opts = {}) => request('/api/mock-interviews', opts),
+  getMockInterview: (id, opts = {}) =>
+    request(`/api/mock-interviews/${encodeURIComponent(id)}`, opts),
+  saveMockInterviewDraft: (id, answers, opts = {}) =>
+    request(`/api/mock-interviews/${encodeURIComponent(id)}/draft`, {
+      ...opts,
+      method: 'PATCH',
+      body: { answers },
+    }),
+  submitMockInterview: (id, answers, opts = {}) =>
+    request(`/api/mock-interviews/${encodeURIComponent(id)}/submit`, {
+      ...opts,
+      method: 'POST',
+      body: { answers },
+    }),
+  deleteMockInterview: (id, opts = {}) =>
+    request(`/api/mock-interviews/${encodeURIComponent(id)}`, {
+      ...opts,
+      method: 'DELETE',
+    }),
+
   // Discussions / Community Forum
   getDiscussionMeta: (opts = {}) => request('/api/discussions/meta', opts),
   resetDiscussionDemo: (opts = {}) =>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Briefcase, FileText, LogOut, Mail, ShieldAlert, Sparkles } from 'lucide-react';
+import { Briefcase, FileText, LogOut, Mail, MessageSquare, ShieldAlert, Sparkles } from 'lucide-react';
 import { api } from '../api/client';
 import CVUpload from '../components/cv/CVUpload';
 import CVList from '../components/cv/CVList';
@@ -7,6 +7,7 @@ import CVDetail from '../components/cv/CVDetail';
 import CVAnalysisPanel from '../components/cv/CVAnalysisPanel';
 import CVTailorPanel from '../components/cv/CVTailorPanel';
 import CandidateInvitesPanel from '../components/cv/CandidateInvitesPanel';
+import MockInterviewPanel from '../components/cv/MockInterviewPanel';
 
 export default function CVManagerPage({
   auth,
@@ -416,6 +417,21 @@ export default function CVManagerPage({
               <Mail className="w-4 h-4" aria-hidden="true" />
               <span>Interview Invites (M3)</span>
             </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'interview'}
+              onClick={() => setActiveTab('interview')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded font-label text-label-lg transition-colors ${
+                activeTab === 'interview'
+                  ? 'bg-light-secondary text-light-on-secondary'
+                  : 'bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface'
+              }`}
+            >
+              <MessageSquare className="w-4 h-4" aria-hidden="true" />
+              <span>AI Mock Interview (M3)</span>
+            </button>
           </div>
 
           {activeTab === 'manage' ? (
@@ -451,6 +467,12 @@ export default function CVManagerPage({
             />
           ) : activeTab === 'tailor' ? (
             <CVTailorPanel
+              activeCV={activeCV}
+              sessionKey={sessionKey}
+              onNotify={(type, text) => handleGuardedNotify(type, text, sessionKey)}
+            />
+          ) : activeTab === 'interview' ? (
+            <MockInterviewPanel
               activeCV={activeCV}
               sessionKey={sessionKey}
               onNotify={(type, text) => handleGuardedNotify(type, text, sessionKey)}
