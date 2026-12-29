@@ -108,31 +108,46 @@ async function ensureDbConnection(req, res, next) {
   return next();
 }
 
+function unwrapRouter(mod, name) {
+  let candidate = mod;
+  if (candidate && typeof candidate !== 'function' && typeof candidate.default === 'function') {
+    candidate = candidate.default;
+  }
+  if (typeof candidate !== 'function') {
+    const keys = candidate && typeof candidate === 'object' ? Object.keys(candidate) : [];
+    throw new TypeError(
+      `Invalid Express router export for ${name}: expected function, got ${typeof candidate}` +
+        (keys.length ? ` (keys: ${keys.join(', ')})` : '')
+    );
+  }
+  return candidate;
+}
+
 app.use('/api', ensureDbConnection);
 
-app.use('/api/auth', authRoutes);
-app.use('/api/skills', skillRoutes);
-app.use('/api/jobs', jobPostRoutes);
-app.use('/api/cv', cvRoutes);
-app.use('/api/cv-analysis', cvAnalysisRoutes);
-app.use('/api/tailor', tailorRoutes);
-app.use('/api/hiring', hiringRoutes);
-app.use('/api/discussions', discussionRoutes);
-app.use('/api/courses', courseRoutes);
-app.use('/api/tracks', trackRoutes);
-app.use('/api/coupons', couponRoutes);
-app.use('/api/payments', paymentRoutes);
-app.use('/api/admin/courses', adminRoutes);
-app.use('/api/uploads', uploadRoutes);
-app.use('/api/reviews', reviewRoutes);
-app.use('/api/reports', reportRoutes);
-app.use('/api/learning', learningRoutes);
-app.use('/api/assessments', assessmentRoutes);
-app.use('/api/certificates', certificateRoutes);
-app.use('/api/profiles', profileRoutes);
-app.use('/api/mentorship', mentorshipRoutes);
-app.use('/api/catalog', catalogRoutes);
-app.use('/api', outcomesRoutes);
+app.use('/api/auth', unwrapRouter(authRoutes, 'authRoutes'));
+app.use('/api/skills', unwrapRouter(skillRoutes, 'skillRoutes'));
+app.use('/api/jobs', unwrapRouter(jobPostRoutes, 'jobPostRoutes'));
+app.use('/api/cv', unwrapRouter(cvRoutes, 'cvRoutes'));
+app.use('/api/cv-analysis', unwrapRouter(cvAnalysisRoutes, 'cvAnalysisRoutes'));
+app.use('/api/tailor', unwrapRouter(tailorRoutes, 'tailorRoutes'));
+app.use('/api/hiring', unwrapRouter(hiringRoutes, 'hiringRoutes'));
+app.use('/api/discussions', unwrapRouter(discussionRoutes, 'discussionRoutes'));
+app.use('/api/courses', unwrapRouter(courseRoutes, 'courseRoutes'));
+app.use('/api/tracks', unwrapRouter(trackRoutes, 'trackRoutes'));
+app.use('/api/coupons', unwrapRouter(couponRoutes, 'couponRoutes'));
+app.use('/api/payments', unwrapRouter(paymentRoutes, 'paymentRoutes'));
+app.use('/api/admin/courses', unwrapRouter(adminRoutes, 'adminRoutes'));
+app.use('/api/uploads', unwrapRouter(uploadRoutes, 'uploadRoutes'));
+app.use('/api/reviews', unwrapRouter(reviewRoutes, 'reviewRoutes'));
+app.use('/api/reports', unwrapRouter(reportRoutes, 'reportRoutes'));
+app.use('/api/learning', unwrapRouter(learningRoutes, 'learningRoutes'));
+app.use('/api/assessments', unwrapRouter(assessmentRoutes, 'assessmentRoutes'));
+app.use('/api/certificates', unwrapRouter(certificateRoutes, 'certificateRoutes'));
+app.use('/api/profiles', unwrapRouter(profileRoutes, 'profileRoutes'));
+app.use('/api/mentorship', unwrapRouter(mentorshipRoutes, 'mentorshipRoutes'));
+app.use('/api/catalog', unwrapRouter(catalogRoutes, 'catalogRoutes'));
+app.use('/api', unwrapRouter(outcomesRoutes, 'outcomesRoutes'));
 app.get(
   '/api/recommendations',
   requireAuth,

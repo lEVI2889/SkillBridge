@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "SkillBridge backend (Node.js, Express, MongoDB, Mongoose)",
   "main": "server.js",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",

@@ -1,6 +1,6 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const mongoose = require('../node_modules/mongoose');
+const mongoose = require('mongoose');
 const { connectDB, disconnectDB } = require('../config/db');
 const { seedSkills } = require('../scripts/seedSkills');
 const Skill = require('../models/Skill');

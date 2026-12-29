@@ -1,4 +1,4 @@
-const mongoose = require('../../../node_modules/mongoose');
+const mongoose = require('mongoose');
 const Earning = require('../models/Earning');
 const PayoutRequest = require('../models/PayoutRequest');
 const { isBdtAmount } = require('../../../utils/money');

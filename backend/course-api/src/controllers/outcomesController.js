@@ -1,4 +1,4 @@
-const mongoose = require('../../../node_modules/mongoose');
+const mongoose = require('mongoose');
 const Course = require('../../../models/Course');
 const Enrollment = require('../../../models/Enrollment');
 const Payment = require('../../../models/Payment');
