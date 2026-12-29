@@ -228,7 +228,7 @@ export default function CVManagerPage({
   return (
     <main
       id="top"
-      className="max-w-[1200px] mx-auto px-4 md:px-6 py-6 md:py-10 flex flex-col gap-6 md:gap-8"
+      className="max-w-[1440px] w-full mx-auto px-4 md:px-6 lg:px-8 py-6 md:py-10 flex flex-col gap-6 md:gap-8"
     >
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -239,7 +239,7 @@ export default function CVManagerPage({
           <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg text-light-on-surface dark:text-dark-on-surface">
             CV Management
           </h1>
-          <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          <p className="font-body text-base text-light-on-surface-variant dark:text-dark-on-surface-variant">
             Upload PDF or DOCX resumes, extract text, manage versions, set your active CV, and tag skills.
           </p>
         </div>
