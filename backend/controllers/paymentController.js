@@ -1,4 +1,7 @@
-const PDFDocument = require('pdfkit');
+async function loadPdfKit() {
+  const mod = await import('pdfkit');
+  return mod.default || mod;
+}
 const mongoose = require('mongoose');
 const crypto = require('crypto');
 const Course = require('../models/Course');
@@ -1547,6 +1550,7 @@ async function receipt(req, res) {
       .json({ message: 'A receipt is available only for successful payments.' });
   }
 
+  const PDFDocument = await loadPdfKit();
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader(
     'Content-Disposition',

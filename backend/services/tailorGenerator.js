@@ -6,7 +6,11 @@
 // ============================================================
 
 const axios = require('axios');
-const PDFDocument = require('pdfkit');
+
+async function loadPdfKit() {
+  const mod = await import('pdfkit');
+  return mod.default || mod;
+}
 
 const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1';
 const DEFAULT_MODEL = 'gpt-4o-mini';
@@ -197,7 +201,8 @@ async function generateTailoredApplication(
 /**
  * Stream a saved TailoredDocument as a clean A4 PDF attachment using pdfkit.
  */
-function renderTailoredDocumentPdf(doc, res) {
+async function renderTailoredDocumentPdf(doc, res) {
+  const PDFDocument = await loadPdfKit();
   const safeBase = String(doc.title || doc.jobTitle || 'tailored-application')
     .replace(/[^a-zA-Z0-9._-]+/g, '_')
     .replace(/^_+|_+$/g, '')

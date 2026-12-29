@@ -253,7 +253,7 @@ function createTailorHandlers({ generateFn = generateTailoredApplication } = {})
       const doc = await findOwnedDocument(req.params.id, req.user.id, res);
       if (!doc) return undefined;
 
-      return renderTailoredDocumentPdf(doc, res);
+      return await renderTailoredDocumentPdf(doc, res);
     } catch (err) {
       return next(err);
     }

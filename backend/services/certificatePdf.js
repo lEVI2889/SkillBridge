@@ -1,5 +1,9 @@
-const PDFDocument = require('pdfkit');
 const QRCode = require('qrcode');
+
+async function loadPdfKit() {
+  const mod = await import('pdfkit');
+  return mod.default || mod;
+}
 
 function getVerificationUrl(certificateCode) {
   const origin = String(process.env.CLIENT_ORIGIN || 'http://localhost:5173').replace(/\/+$/, '');
@@ -7,6 +11,7 @@ function getVerificationUrl(certificateCode) {
 }
 
 async function generateCertificatePdfBuffer(certificate) {
+  const PDFDocument = await loadPdfKit();
   const verifyUrl = getVerificationUrl(certificate.certificateCode);
   const qrBuffer = await QRCode.toBuffer(verifyUrl, {
     type: 'png',
