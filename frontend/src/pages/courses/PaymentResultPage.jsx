@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Clock, XCircle } from 'lucide-react';
 import { api } from '../../api/client';
 
@@ -28,7 +28,7 @@ const STATUS_CONFIG = {
   pending: {
     title: 'Verification Pending',
     description:
-      'The gateway return did not finalize server verification yet. Access will only activate once server-side IPN/validation succeeds. Check Payment History shortly.',
+      'The gateway return has not finalized server verification yet. Access activates only after a verified callback or server-side gateway reconciliation; keep this page open or check Payment History shortly.',
     icon: Clock,
     toneClass: 'text-warning',
   },
@@ -37,46 +37,69 @@ const STATUS_CONFIG = {
 export default function PaymentResultPage({ auth }) {
   const { status } = useParams();
   const [params] = useSearchParams();
-  const cfg = STATUS_CONFIG[polledStatus] || STATUS_CONFIG.failed;
-  const Icon = cfg.icon;
+  const navigate = useNavigate();
   const paymentId = params.get('payment');
   const transactionId = params.get('tranId');
   const freeEnrolled = params.get('enrolled') === 'true';
-  const [polledStatus, setPolledStatus] = useState(status);
+  const [polledStatus, setPolledStatus] = useState(
+    status === 'success' ? 'pending' : status
+  );
+  const cfg = STATUS_CONFIG[polledStatus] || STATUS_CONFIG.failed;
+  const Icon = cfg.icon;
 
   useEffect(() => {
+    if (freeEnrolled) {
+      navigate('/my-learning', {
+        replace: true,
+        state: { notice: 'Your free course enrollment completed successfully.' },
+      });
+      return undefined;
+    }
     if (status === 'cancelled' && transactionId && auth.token) {
       api.cancelStripeCheckout(transactionId, { token: auth.token }).catch(() => {});
-      return;
+      return undefined;
     }
-    if (status !== 'success' || !transactionId || !auth.token) return;
+    if (!['success', 'pending'].includes(status) || !transactionId || !auth.token) {
+      return undefined;
+    }
 
     let cancelled = false;
     let attempts = 0;
-    const timer = setInterval(async () => {
+    let timer;
+    const checkStatus = async () => {
       attempts += 1;
       try {
         const result = await api.getPaymentStatus(transactionId, { token: auth.token });
+        if (cancelled) return;
         const next = result?.payment?.status;
         if (next === 'success') {
           setPolledStatus('success');
-          clearInterval(timer);
+          navigate('/payments', {
+            replace: true,
+            state: { notice: 'Payment completed successfully. Your receipt is ready to download.' },
+          });
+          return;
         } else if (next === 'failed' || next === 'cancelled') {
           setPolledStatus(next);
-          clearInterval(timer);
+          return;
         } else if (attempts >= 15) {
           setPolledStatus('pending');
-          clearInterval(timer);
+          return;
         }
       } catch {
-        if (attempts >= 15 && !cancelled) setPolledStatus('pending');
+        if (attempts >= 15) {
+          setPolledStatus('pending');
+          return;
+        }
       }
-    }, 2000);
+      if (!cancelled) timer = setTimeout(checkStatus, 2000);
+    };
+    checkStatus();
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
-  }, [status, transactionId, auth.token]);
+  }, [status, transactionId, auth.token, freeEnrolled, navigate]);
 
   return (
     <main className="max-w-[720px] mx-auto px-4 md:px-6 py-12">

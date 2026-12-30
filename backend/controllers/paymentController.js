@@ -812,13 +812,11 @@ async function checkout(req, res) {
         throw httpError(409, 'You already have access to this item.');
       }
 
-      if (itemType === 'premium') {
-        await ensureUserRecord(
-          req.user.id,
-          { email: req.user.email, name: req.user.name, role: req.user.role },
-          session
-        );
-      }
+      await ensureUserRecord(
+        req.user.id,
+        { email: req.user.email, name: req.user.name, role: req.user.role },
+        session
+      );
 
       const couponResult = await calculateCouponDiscount({
         code: couponCode,
@@ -1235,6 +1233,25 @@ async function reconcileWithGateway(payment) {
   }
 }
 
+async function reconcilePendingSslCommerzPayment(payment) {
+  if (payment.provider !== 'sslcommerz' || payment.status !== 'pending') return payment;
+
+  const reconciliation = await reconcileWithGateway(payment);
+  if (reconciliation.state === 'valid') {
+    return finishSuccess(
+      {
+        tran_id: payment.transactionId,
+        val_id: reconciliation.entry.val_id || '',
+      },
+      reconciliation.entry
+    );
+  }
+  if (reconciliation.state === 'failed' || reconciliation.state === 'cancelled') {
+    await updateFailure(payment, { reconciled: reconciliation.raw }, reconciliation.state);
+  }
+  return payment;
+}
+
 async function finishSuccess(callbackData, preValidatedGatewayData = null) {
   const txId = callbackData?.tran_id;
   if (!txId) {
@@ -1287,10 +1304,13 @@ function readCallbackParams(req) {
   return { ...(req.query || {}), ...(req.body || {}) };
 }
 
-function callbackRedirect(res, status, paymentId = '') {
+function callbackRedirect(res, status, paymentId = '', transactionId = '') {
   const clientBase = process.env.CLIENT_URL || 'http://localhost:5173';
+  const params = new URLSearchParams();
+  if (paymentId) params.set('payment', String(paymentId));
+  if (transactionId) params.set('tranId', String(transactionId));
   return res.redirect(
-    `${clientBase}/payment/${status}${paymentId ? `?payment=${paymentId}` : ''}`
+    `${clientBase}/payment/${status}${params.size ? `?${params.toString()}` : ''}`
   );
 }
 
@@ -1301,10 +1321,10 @@ async function successCallback(req, res) {
 
   if (maybePayment && maybePayment.provider === 'mock') {
     if (process.env.NODE_ENV === 'production') {
-      return callbackRedirect(res, 'failed', maybePayment._id);
+      return callbackRedirect(res, 'failed', maybePayment._id, maybePayment.transactionId);
     }
     if (maybePayment.status === 'success') {
-      return callbackRedirect(res, 'success', maybePayment._id);
+      return callbackRedirect(res, 'success', maybePayment._id, maybePayment.transactionId);
     }
     const amtNum = Number(params.amount);
     const currencyUpper = String(params.currency || 'BDT').trim().toUpperCase();
@@ -1325,7 +1345,7 @@ async function successCallback(req, res) {
         },
         'failed'
       );
-      return callbackRedirect(res, 'failed', maybePayment._id);
+      return callbackRedirect(res, 'failed', maybePayment._id, maybePayment.transactionId);
     }
 
     const fulfilled = await finishSuccess(
@@ -1342,12 +1362,12 @@ async function successCallback(req, res) {
         method: params.method || 'bKash',
       }
     );
-    return callbackRedirect(res, 'success', fulfilled._id);
+    return callbackRedirect(res, 'success', fulfilled._id, fulfilled.transactionId);
   }
 
   try {
     const payment = await finishSuccess(params);
-    return callbackRedirect(res, 'success', payment._id);
+    return callbackRedirect(res, 'success', payment._id, payment.transactionId);
   } catch (error) {
     const payment = txId ? await Payment.findOne({ transactionId: txId }) : null;
 
@@ -1358,22 +1378,23 @@ async function successCallback(req, res) {
           { ...params, val_id: rec.entry.val_id || params.val_id },
           rec.entry
         );
-        return callbackRedirect(res, 'success', fulfilled._id);
+        return callbackRedirect(res, 'success', fulfilled._id, fulfilled.transactionId);
       }
       if (rec.state === 'failed' || rec.state === 'cancelled') {
         await updateFailure(payment, { message: error.message, reconciled: rec.raw }, rec.state);
-        return callbackRedirect(res, rec.state, payment._id);
+        return callbackRedirect(res, rec.state, payment._id, payment.transactionId);
       }
-      return callbackRedirect(res, 'pending', payment._id);
+      return callbackRedirect(res, 'pending', payment._id, payment.transactionId);
     }
 
     if (payment?.status === 'success') {
-      return callbackRedirect(res, 'success', payment._id);
+      return callbackRedirect(res, 'success', payment._id, payment.transactionId);
     }
     return callbackRedirect(
       res,
       error.status === 400 || error.status === 404 ? 'failed' : 'pending',
-      payment?._id
+      payment?._id,
+      payment?.transactionId
     );
   }
 }
@@ -1387,10 +1408,10 @@ async function reconcileFailureOrCancel(req, res, targetStatus) {
     return callbackRedirect(res, targetStatus, '');
   }
   if (payment.status === 'success') {
-    return callbackRedirect(res, 'success', payment._id);
+    return callbackRedirect(res, 'success', payment._id, payment.transactionId);
   }
   if (payment.status !== 'pending') {
-    return callbackRedirect(res, payment.status, payment._id);
+    return callbackRedirect(res, payment.status, payment._id, payment.transactionId);
   }
 
   if (payment.provider === 'mock' && process.env.NODE_ENV !== 'production') {
@@ -1403,7 +1424,7 @@ async function reconcileFailureOrCancel(req, res, targetStatus) {
       },
       targetStatus
     );
-    return callbackRedirect(res, targetStatus, payment._id);
+    return callbackRedirect(res, targetStatus, payment._id, payment.transactionId);
   }
 
   const reconciliation = await reconcileWithGateway(payment);
@@ -1415,11 +1436,11 @@ async function reconcileFailureOrCancel(req, res, targetStatus) {
       },
       reconciliation.entry
     );
-    return callbackRedirect(res, 'success', fulfilled._id);
+    return callbackRedirect(res, 'success', fulfilled._id, fulfilled.transactionId);
   }
 
   if (reconciliation.state === 'unreachable' || reconciliation.state === 'unconfirmed') {
-    return callbackRedirect(res, 'pending', payment._id);
+    return callbackRedirect(res, 'pending', payment._id, payment.transactionId);
   }
 
   const nextStatus = reconciliation.state === 'cancelled' ? 'cancelled' : targetStatus;
@@ -1428,7 +1449,7 @@ async function reconcileFailureOrCancel(req, res, targetStatus) {
     { callback: params, reconciled: reconciliation.raw },
     nextStatus
   );
-  return callbackRedirect(res, nextStatus, payment._id);
+  return callbackRedirect(res, nextStatus, payment._id, payment.transactionId);
 }
 
 async function failureCallback(req, res) {
@@ -1532,6 +1553,26 @@ async function completeCourseEnrollment(req, res) {
 
 async function myPayments(req, res) {
   await expirePendingPayments({ user: req.user.id });
+  const pendingPayments = await Payment.find({
+    user: req.user.id,
+    provider: { $in: ['stripe', 'sslcommerz'] },
+    status: 'pending',
+  })
+    .sort({ createdAt: -1 })
+    .limit(10);
+  await Promise.all(
+    pendingPayments.map(async (payment) => {
+      try {
+        if (payment.provider === 'stripe') {
+          await reconcilePendingStripePayment(payment);
+        } else {
+          await reconcilePendingSslCommerzPayment(payment);
+        }
+      } catch (error) {
+        console.error(`${payment.provider} payment history reconciliation failed:`, error.message);
+      }
+    })
+  );
   const payments = await Payment.find({ user: req.user.id }).sort({ createdAt: -1 });
   return res.json({ payments: payments.map(serializePayment) });
 }
@@ -1549,6 +1590,7 @@ async function receipt(req, res) {
       .status(409)
       .json({ message: 'A receipt is available only for successful payments.' });
   }
+  const learner = await User.findById(payment.user).select('name email').lean();
 
   const PDFDocument = await loadPdfKit();
   res.setHeader('Content-Type', 'application/pdf');
@@ -1562,6 +1604,8 @@ async function receipt(req, res) {
   pdf.fontSize(22).text('SkillBridge Payment Receipt');
   pdf.moveDown();
   pdf.fontSize(12).text(`Transaction ID: ${payment.transactionId}`);
+  pdf.text(`Learner: ${learner?.name || 'Learner'}`);
+  pdf.text(`Learner Email: ${learner?.email || 'Unavailable'}`);
   pdf.text(`Paid At: ${(payment.paidAt || payment.updatedAt).toISOString()}`);
   pdf.text(`Item Type: ${payment.itemType}`);
   pdf.text(`Item Name: ${payment.itemName}`);
@@ -1731,9 +1775,27 @@ async function stripeWebhook(req, res) {
     }
   } catch (error) {
     console.error('Stripe webhook processing failed:', error.message);
+    return res.status(500).json({
+      received: false,
+      message: 'Stripe event processing failed; the event can be retried.',
+    });
   }
 
   return res.status(200).json({ received: true });
+}
+
+async function reconcilePendingStripePayment(payment) {
+  if (
+    !payment ||
+    payment.provider !== 'stripe' ||
+    payment.status !== 'pending' ||
+    !payment.stripeSessionId
+  ) {
+    return payment;
+  }
+  const stripe = getStripeClient();
+  const session = await stripe.checkout.sessions.retrieve(payment.stripeSessionId);
+  return finalizeStripeSession(payment, session);
 }
 
 async function paymentStatus(req, res) {
@@ -1747,13 +1809,14 @@ async function paymentStatus(req, res) {
   }
   if (payment.provider === 'stripe' && payment.status === 'pending' && payment.stripeSessionId) {
     try {
-      const stripe = getStripeClient();
-      const retrieved = await stripe.checkout.sessions.retrieve(payment.stripeSessionId);
-      await finalizeStripeSession(payment, retrieved);
+      await reconcilePendingStripePayment(payment);
     } catch (error) {
       // Leave the payment pending if Stripe is unreachable; the poll may retry.
       console.error('Stripe status reconciliation failed:', error.message);
     }
+  }
+  if (payment.provider === 'sslcommerz' && payment.status === 'pending') {
+    await reconcilePendingSslCommerzPayment(payment);
   }
   const reconciled = await Payment.findById(payment._id);
   return res.json({ payment: serializePayment(reconciled || payment) });
@@ -2146,6 +2209,7 @@ module.exports = {
   adminListPayments,
   adminRefundPayment,
   fulfillPayment,
+  finalizeStripeSession,
   reversePaymentEarnings,
   expirePendingPayments,
   reconcileExpiredPendingPayments,

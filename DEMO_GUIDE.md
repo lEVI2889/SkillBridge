@@ -12,7 +12,7 @@ npm --prefix backend run seed:demo-catalog:clean
 npm --prefix backend run seed:demo-catalog:reset
 ```
 
-`reset` cleans the catalog and the existing Module 3 demo records, then seeds everything again. The seed is repeatable, creates no duplicate records, and never creates or edits Skill documents. It reports missing required Skill names and stops if any are absent. None of these commands requires Cloudinary or Stripe credentials. Both seed and clean refuse to run when `NODE_ENV=production`.
+`reset` cleans the catalog and the existing Module 3 demo records, then seeds everything again. The seed is repeatable, creates no duplicate records, and never creates or edits Skill documents. It reports missing required Skill names and stops if any are absent; if needed, run `npm --prefix backend run seed:skills` first. None of these commands requires Cloudinary or Stripe credentials. Both seed and clean refuse to run when `NODE_ENV=production`.
 
 Existing commands remain available:
 
@@ -31,10 +31,10 @@ Use the workspace persona selector or `/api/auth/dev-login` while local dev auth
 |---|---|---|
 | Abu Musa Rohan | Recruiter | Browse roles and test recruiter ownership. |
 | Nadia Karim | Recruiter | Confirm recruiter isolation and view a different employer's roles. |
-| Arif Hasan | Learner | Has a CV analysis, three course enrollments, a receipt, and hiring outcomes. |
-| Nusrat Jahan | Learner | Has no seeded enrollments or CV analysis; use for a clean purchase flow. |
-| Farhan Chowdhury | Instructor | Owns frontend courses, a career path, coupons, earnings, and payout history. |
-| Tanvir Ahmed | Instructor | Owns data courses, a career path, coupons, and a low available balance. |
+| Arif Hasan | Learner | Has a CV analysis, course and track progress across two career paths, a receipt, and hiring outcomes. |
+| Nusrat Jahan | Learner | Has progress across two career paths; use her unpurchased catalog courses for a purchase flow. |
+| Farhan Chowdhury | Instructor | Owns 20 frontend courses across all workflow stages, five career tracks, coupons, earnings, and payout history. |
+| Tanvir Ahmed | Instructor | Owns 20 data courses across all workflow stages, five career tracks, coupons, and more than BDT 500 available to withdraw. |
 | Samira Tasnim | Admin | Review courses, platform coupons, outcomes, payments, and payouts. |
 
 Four additional learner records supply course reviews and payment activity; they are not local login personas.
@@ -56,16 +56,16 @@ Four additional learner records supply course reviews and payment activity; they
 
 ### Course and track management
 
-1. Sign in as Farhan and open Instructor Courses. Inspect his eight published courses, reorder lessons or sections in the editor, and review the draft, pending approval, rejected, and archived items.
-2. Open Instructor Tracks and inspect the ordered three-course Frontend Developer Career Path. Change the order and save a draft if you want to exercise the editor without affecting the published catalog.
-3. Sign in as Tanvir and inspect his seven published courses and Data Analyst Career Path.
-4. Sign in as Samira to review and approve the pending course. The application schema represents pending approval with the existing `pending` status.
+1. Sign in as Farhan and open Instructor Courses. Inspect his 20 courses, including published, approved, draft, pending, rejected, and archived examples.
+2. Open Instructor Tracks and inspect his three published and two draft tracks. The Frontend Developer Career Path has an ordered three-course progression.
+3. Sign in as Tanvir and inspect his 20 data courses and five career tracks, including draft and published examples.
+4. Sign in as Samira to review and approve pending courses. The application schema represents pending approval with the existing `pending` status.
 
 ### Enrollment, payments, and coupons
 
 1. Sign in as Arif. He already owns **Building Reliable React Interfaces**; attempting to buy it again should report that he already has access. His receipt is available from payment history.
 2. Apply `ONCE5` to another eligible Farhan course to verify the per-user limit. Try `EXPIRED5`, `SOON10`, `USEDUP`, and `MIN500` to see their individual errors.
-3. Sign in as Nusrat for a clean catalog purchase flow. Try `GET10` on Farhan's paid course or track, `SAVE15` on Tanvir's paid course, and `PREMIUM20` for either Premium term.
+3. Sign in as Nusrat to try a catalog purchase flow with courses she has not enrolled in. Try `GET10` on Farhan's paid course or track, `SAVE15` on Tanvir's paid course, and `PREMIUM20` for either Premium term.
 4. **HTML and CSS Essentials** is free. **React Components: A Short Practice Course** costs BDT 30 and is below the configured Stripe USD 0.50 minimum when `BDT_PER_USD=120`; it should show a clear amount error before redirecting.
 5. With Stripe test credentials configured for the app, complete a card checkout using `4242 4242 4242 4242`, then verify a decline with `4000 0000 0000 0002`. The seed itself does not contact Stripe. For local tests that do not use Stripe, explicitly set `PAYMENT_PROVIDER=mock`.
 6. Nusrat has an old pending checkout whose expiry timestamp has passed; use it to inspect payment reconciliation and expired-checkout handling.
@@ -73,21 +73,22 @@ Four additional learner records supply course reviews and payment activity; they
 ### Catalog, recommendations, and readiness
 
 1. Sign in as Arif. His CV suggestions include skills taught by both instructors and required by recruiter-posted jobs. Review “Suggested by your CV,” skill-gap recommendations, and readiness.
-2. Arif has 15%, 60%, and completed course progress, including free, paid, and track-related enrollment sources.
-3. Sign in as Nusrat. With no CV analysis or seeded enrollments, recommendations should offer “Popular right now.”
+2. Arif has progress in two tracks: the Frontend Developer path starts at 80% readiness and the Data Analyst path at 47%. Course completion updates the corresponding readiness score.
+3. Sign in as Nusrat. Her Frontend Developer and Data Analyst track readiness starts at 20% and 50%, respectively; completing an enrolled course increases the score.
 4. Open job listings from both recruiters and compare required versus nice-to-have skills.
 
 ### Outcomes, earnings, and payouts
 
 1. Sign in as Farhan and open Outcomes. Keep **Demo data** selected to see clearly labeled seeded course performance, CV-to-course conversions, completion, and interview/hiring outcomes. Try a date range, search for a course or instructor, filter by instructor, and export CSV. Switch to **Real records** to exclude the seeded figures.
 2. Open Earnings and Payouts. Demo earnings and request history are selected in local development; the records include pending, approved, rejected, and paid states. Process the seeded pending request as Samira, then Farhan can submit a new demo payout request and track its status.
-3. Sign in as Tanvir. His non-refunded available earnings are below BDT 500, so a payout request should show the minimum threshold error.
+3. Sign in as Tanvir. His demo earnings exceed BDT 500 and can be used to demonstrate a payout request. Demo payout requests are not real transfers.
 4. Sign in as Samira and review platform outcomes, payments, and payout history. Platform outcomes include instructor/course counts, course performance, total CV scans, conversions, interviews, hires, and pending payouts. Filter by course/instructor/date. Approve a pending request before marking an approved request paid; the UI records manual transfers and does not call a payout gateway.
 
 ## Data notes
 
-- Published catalog courses use existing Skill documents and inline SVG thumbnails. Course and track material is text-based and needs no external media service.
+- Published catalog courses use existing Skill documents and inline SVG thumbnails. Lesson resources may be pasted as links or uploaded to Cloudinary using the existing Cloudinary credentials; file uploads reuse `MAX_FILE_SIZE` (5 MB by default) and need no new environment variables.
 - Eight to ten recruiter-owned job posts use BDT salaries, local/remote locations, future deadlines, and Skill references.
+- Each instructor has 20 courses (11 published, with approved, draft, pending, rejected, and archived examples) and five tracks (three published and two draft). Course sales provide instructor demo earnings above BDT 500 and several thousand BDT in demo revenue for the outcomes dashboard.
 - Paid course and track records cover the last 60 days; one course payment is refunded, and one pending checkout has an expired timestamp.
 - Demo CV analyses, payments, enrollments, earnings, payout requests, and hiring outcomes carry demo markers; dashboard scope filters and visible labels keep them separate from real records.
 - The connected demonstration uses Arif's seeded CV skill suggestions, a matching paid course enrollment, recorded course completion, and a later hiring outcome. CV conversion is calculated from scan dates, suggested skills, and the corresponding enrollment.

@@ -69,4 +69,4 @@ async function disconnectDB() {
   }
 }
 
-module.exports = { connectDB, disconnectDB, assertTransactionSupport };
+module.exports = { mongoose, connectDB, disconnectDB, assertTransactionSupport };

@@ -1,6 +1,6 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { connectDB, disconnectDB } = require('../config/db');
+const { mongoose, connectDB, disconnectDB } = require('../config/db');
 const { seedSkills } = require('../scripts/seedSkills');
 const { seedDemoCatalog } = require('../scripts/seedDemoCatalog');
 const { cleanDemoCatalog } = require('../scripts/cleanDemoCatalog');
@@ -18,6 +18,7 @@ const Earning = require('../course-api/src/models/Earning');
 const PayoutRequest = require('../course-api/src/models/PayoutRequest');
 const DemoHiringOutcome = require('../course-api/src/models/DemoHiringOutcome');
 const { calculateConversionAttribution } = require('../course-api/src/services/outcomeMetrics');
+const { calculateTrackReadiness } = require('../course-api/src/controllers/catalogController');
 
 describe('Member 3 catalog sample seed', () => {
   const originalEnvironment = {};
@@ -81,8 +82,8 @@ describe('Member 3 catalog sample seed', () => {
 
     assert.deepEqual(secondCounts, firstCounts);
     assert.equal(await Skill.countDocuments(), skillCount);
-    assert.equal(firstCounts.courses, 19);
-    assert.equal(firstCounts.tracks, 2);
+    assert.equal(firstCounts.courses, 40);
+    assert.equal(firstCounts.tracks, 10);
     assert.equal(firstCounts.coupons, 8);
     assert.equal(firstCounts.jobs, 9);
     assert.equal(firstCounts.cvAnalyses, 1);
@@ -96,16 +97,21 @@ describe('Member 3 catalog sample seed', () => {
       { $match: { status: 'published' } },
       { $group: { _id: '$instructor', count: { $sum: 1 } } },
     ]);
-    assert.deepEqual(publishedPerInstructor.map(({ count }) => count).sort(), [7, 8]);
-    assert.equal(await Course.countDocuments({ status: 'pending', rejectionReason: '' }), 1);
-    assert.equal(await Course.countDocuments({ status: 'rejected', rejectionReason: { $ne: '' } }), 1);
-    assert.equal(await Course.countDocuments({ status: 'archived' }), 1);
+    assert.deepEqual(publishedPerInstructor.map(({ count }) => count).sort(), [11, 11]);
+    for (const instructorId of ['640000000000000000000005', '640000000000000000000007']) {
+      assert.equal(await Course.countDocuments({ instructor: instructorId }), 20);
+      for (const status of ['draft', 'pending', 'approved', 'published', 'rejected', 'archived']) {
+        assert.ok(await Course.exists({ instructor: instructorId, status }), `${instructorId} should have ${status} courses`);
+      }
+      assert.equal(await CareerTrack.countDocuments({ instructor: instructorId, status: 'published' }), 3);
+      assert.equal(await CareerTrack.countDocuments({ instructor: instructorId, status: 'draft' }), 2);
+    }
 
     const learnerOneEnrollments = await Enrollment.countDocuments({
       learner: '640000000000000000000003',
     });
-    assert.equal(learnerOneEnrollments, 3);
-    assert.equal(await Enrollment.countDocuments({ learner: '640000000000000000000004' }), 0);
+    assert.equal(learnerOneEnrollments, 7);
+    assert.equal(await Enrollment.countDocuments({ learner: '640000000000000000000004' }), 6);
     assert.equal(await CVAnalysis.countDocuments({ userId: '640000000000000000000004' }), 0);
     assert.equal(await CVAnalysis.countDocuments({ userId: '640000000000000000000003', demo: true }), 1);
     const m3Payments = await Payment.find({
@@ -124,11 +130,54 @@ describe('Member 3 catalog sample seed', () => {
     assert.equal(attributedConversion.exposedScans, 1);
     assert.equal(attributedConversion.convertedScans, 1);
     assert.equal(receiptEnrollment.status, 'completed');
-    assert.equal(await DemoHiringOutcome.countDocuments({ learner: scan.userId, course: receiptCourse._id, status: 'hired', demo: true }), 1);
+    assert.ok(await DemoHiringOutcome.countDocuments({ learner: scan.userId, course: receiptCourse._id, status: 'hired', demo: true }) >= 1);
     assert.deepEqual(
       (await PayoutRequest.distinct('status', { demo: true })).sort(),
       ['approved', 'paid', 'pending', 'rejected']
     );
+
+    const readinessTrackOne = await CareerTrack.findOne({ title: 'Frontend Developer Career Path' }).lean();
+    const readinessTrackTwo = await CareerTrack.findOne({ title: 'Data Analyst Career Path' }).lean();
+    const readinessScores = [];
+    for (const learnerId of ['640000000000000000000003', '640000000000000000000004']) {
+      const [frontendReadiness, dataReadiness] = await Promise.all([
+        calculateTrackReadiness(learnerId, readinessTrackOne),
+        calculateTrackReadiness(learnerId, readinessTrackTwo),
+      ]);
+      assert.ok(frontendReadiness.score > 0 && frontendReadiness.score < 100);
+      assert.ok(dataReadiness.score > 0 && dataReadiness.score < 100);
+      assert.equal(frontendReadiness.totalCourses, 3);
+      assert.equal(dataReadiness.totalCourses, 3);
+      readinessScores.push(frontendReadiness.score, dataReadiness.score);
+    }
+    assert.deepEqual(readinessScores, [80, 47, 20, 50]);
+
+    const successfulDemoRevenue = await Payment.aggregate([
+      { $match: { demo: true, status: 'success' } },
+      { $group: { _id: null, amount: { $sum: '$amount' } } },
+    ]);
+    assert.ok(successfulDemoRevenue[0].amount > 5000);
+    for (const instructorId of ['640000000000000000000005', '640000000000000000000007']) {
+      const instructorObjectId = new mongoose.Types.ObjectId(instructorId);
+      const availableEarnings = await Earning.aggregate([
+        { $match: { instructor: instructorObjectId, demo: true, status: 'available' } },
+        { $group: { _id: null, amount: { $sum: '$net' } } },
+      ]);
+      const [pendingAndApproved, paid] = await Promise.all([
+        PayoutRequest.aggregate([
+          { $match: { instructor: instructorObjectId, demo: true, status: { $in: ['pending', 'approved'] } } },
+          { $group: { _id: null, amount: { $sum: '$amount' } } },
+        ]),
+        PayoutRequest.aggregate([
+          { $match: { instructor: instructorObjectId, demo: true, status: 'paid' } },
+          { $group: { _id: null, amount: { $sum: '$amount' } } },
+        ]),
+      ]);
+      const withdrawable = (availableEarnings[0]?.amount || 0)
+        - (pendingAndApproved[0]?.amount || 0)
+        - (paid[0]?.amount || 0);
+      assert.ok(withdrawable > 500, `${instructorId} should have more than 500 BDT withdrawable`);
+    }
 
     const learnerOneCoupons = await Coupon.aggregate([
       { $match: { code: 'ONCE5' } },

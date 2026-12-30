@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   AlertCircle,
   Award,
@@ -29,6 +29,8 @@ export default function MyLearningPage({
   onSelectPersona,
   onSignOut,
 }) {
+  const location = useLocation();
+  const notice = typeof location.state?.notice === 'string' ? location.state.notice : '';
   const [loadedState, setLoadedState] = useState({
     scopeKey: '',
     data: EMPTY_MY_LEARNING,
@@ -213,6 +215,15 @@ export default function MyLearningPage({
         onSelectPersona={onSelectPersona}
         onSignOut={onSignOut}
       />
+
+      {notice && (
+        <p
+          role="status"
+          className="rounded-md border border-success/40 bg-success/10 px-4 py-3 font-body text-body-sm text-success"
+        >
+          {notice}
+        </p>
+      )}
 
       {!isLearner ? (
         <RoleGateNotice

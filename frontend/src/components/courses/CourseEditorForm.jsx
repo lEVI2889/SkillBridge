@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowDown,
@@ -8,6 +8,7 @@ import {
   Send,
   Save,
   Trash2,
+  UploadCloud,
 } from 'lucide-react';
 import { api } from '../../api/client';
 import SkillSelector from '../SkillSelector';
@@ -24,6 +25,18 @@ const EMPTY_COURSE = {
   isFree: true,
   sections: [],
 };
+
+const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+const ALLOWED_ATTACHMENT_EXTENSIONS = [
+  '.csv', '.doc', '.docx', '.jpeg', '.jpg', '.pdf', '.png', '.ppt', '.pptx',
+  '.txt', '.webp', '.xls', '.xlsx', '.zip',
+];
+let nextAttachmentId = 0;
+
+function createAttachmentId() {
+  nextAttachmentId += 1;
+  return `lesson-attachment-${Date.now()}-${nextAttachmentId}`;
+}
 
 function normalizeInitialCourse(course) {
   if (!course) return EMPTY_COURSE;
@@ -44,6 +57,7 @@ function normalizeInitialCourse(course) {
         videoUrl: lesson.videoUrl || '',
         textContent: lesson.textContent || '',
         attachments: (lesson.attachments || []).map((att) => ({
+          clientId: createAttachmentId(),
           name: att.name || '',
           url: att.url || '',
         })),
@@ -53,6 +67,127 @@ function normalizeInitialCourse(course) {
       })),
     })),
   };
+}
+
+function LessonAttachmentRow({ attachment, token, onChange, onRemove, onUploadingChange }) {
+  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState('');
+  const abortRef = useRef(null);
+  const fileInputRef = useRef(null);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  async function handleFileSelect(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    const extension = `.${file.name.split('.').pop()?.toLowerCase() || ''}`;
+    if (!ALLOWED_ATTACHMENT_EXTENSIONS.includes(extension)) {
+      setError(`Unsupported file type. Allowed: ${ALLOWED_ATTACHMENT_EXTENSIONS.join(', ')}.`);
+      event.target.value = '';
+      return;
+    }
+    if (file.size <= 0 || file.size > MAX_ATTACHMENT_BYTES) {
+      setError('Lesson attachment must be 5 MB or smaller.');
+      event.target.value = '';
+      return;
+    }
+
+    setError('');
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const formData = new FormData();
+    formData.append('attachment', file);
+
+    setUploading(true);
+    onUploadingChange(true);
+    setProgress(5);
+    try {
+      const result = await api.uploadLessonAttachment(formData, {
+        token,
+        signal: controller.signal,
+        onProgress: setProgress,
+      });
+      if (result?.url) {
+        onChange({
+          name: attachment.name.trim() || result.name || file.name,
+          url: result.url,
+        });
+      }
+      setProgress(100);
+    } catch (uploadError) {
+      if (uploadError.name === 'AbortError') return;
+      setError(uploadError.message || 'Lesson attachment upload failed.');
+    } finally {
+      setUploading(false);
+      onUploadingChange(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2 rounded border border-light-outline-variant dark:border-dark-outline-variant p-2.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          type="text"
+          aria-label="Resource title"
+          placeholder="Resource title"
+          disabled={uploading}
+          value={attachment.name}
+          onChange={(event) => onChange({ name: event.target.value })}
+          className="w-44 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-high px-2.5 py-1.5 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
+        />
+        <input
+          type="url"
+          aria-label="Resource URL"
+          placeholder="Paste https://... resource URL"
+          disabled={uploading}
+          value={attachment.url}
+          onChange={(event) => onChange({ url: event.target.value })}
+          className="flex-1 min-w-[180px] rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-high px-2.5 py-1.5 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
+        />
+        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-light-outline-variant font-label text-label-sm cursor-pointer hover:border-coral-accent/60">
+          <UploadCloud className="w-4 h-4" aria-hidden="true" />
+          <span>{uploading ? `Uploading ${progress}%` : 'Choose file'}</span>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={ALLOWED_ATTACHMENT_EXTENSIONS.join(',')}
+            disabled={uploading}
+            onChange={handleFileSelect}
+            className="sr-only"
+          />
+        </label>
+        <button
+          type="button"
+          disabled={uploading}
+          onClick={onRemove}
+          aria-label="Remove attachment"
+          className="px-2 py-1.5 rounded border border-light-outline-variant text-error text-label-sm disabled:opacity-50"
+        >
+          Remove
+        </button>
+      </div>
+      {uploading && (
+        <div
+          className="h-1.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high overflow-hidden"
+          role="progressbar"
+          aria-label="Attachment upload progress"
+          aria-valuenow={progress}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          <div className="h-full bg-coral-accent transition-all" style={{ width: `${progress}%` }} />
+        </div>
+      )}
+      {error && <p role="alert" className="font-body text-body-sm text-error">{error}</p>}
+      <p className="font-body text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        PDF, Office documents, CSV, text, images, or ZIP · Max 5 MB. Or paste a link above.
+      </p>
+    </div>
+  );
 }
 
 export default function CourseEditorForm({
@@ -67,10 +202,12 @@ export default function CourseEditorForm({
   const [skills, setSkills] = useState([]);
   const [skillsError, setSkillsError] = useState('');
   const [validationError, setValidationError] = useState('');
+  const [uploadingAttachments, setUploadingAttachments] = useState(() => new Set());
 
   useEffect(() => {
     setForm(normalizeInitialCourse(initialCourse));
     setValidationError('');
+    setUploadingAttachments(new Set());
   }, [initialCourse]);
 
   useEffect(() => {
@@ -88,6 +225,15 @@ export default function CourseEditorForm({
 
   function setField(key, value) {
     setForm((prev) => ({ ...prev, [key]: value }));
+  }
+
+  function setAttachmentUploading(clientId, uploading) {
+    setUploadingAttachments((previous) => {
+      const next = new Set(previous);
+      if (uploading) next.add(clientId);
+      else next.delete(clientId);
+      return next;
+    });
   }
 
   function addSection() {
@@ -167,22 +313,36 @@ export default function CourseEditorForm({
   function addAttachment(sIdx, lIdx) {
     const currentAtts = form.sections[sIdx]?.lessons?.[lIdx]?.attachments || [];
     updateLesson(sIdx, lIdx, {
-      attachments: [...currentAtts, { name: '', url: '' }],
+      attachments: [...currentAtts, { clientId: createAttachmentId(), name: '', url: '' }],
     });
   }
 
-  function updateAttachment(sIdx, lIdx, aIdx, patch) {
-    const currentAtts = form.sections[sIdx]?.lessons?.[lIdx]?.attachments || [];
-    updateLesson(sIdx, lIdx, {
-      attachments: currentAtts.map((att, i) => (i === aIdx ? { ...att, ...patch } : att)),
-    });
+  function updateAttachment(clientId, patch) {
+    setForm((prev) => ({
+      ...prev,
+      sections: prev.sections.map((section) => ({
+        ...section,
+        lessons: (section.lessons || []).map((lesson) => ({
+          ...lesson,
+          attachments: (lesson.attachments || []).map((att) =>
+            att.clientId === clientId ? { ...att, ...patch } : att
+          ),
+        })),
+      })),
+    }));
   }
 
-  function removeAttachment(sIdx, lIdx, aIdx) {
-    const currentAtts = form.sections[sIdx]?.lessons?.[lIdx]?.attachments || [];
-    updateLesson(sIdx, lIdx, {
-      attachments: currentAtts.filter((_, i) => i !== aIdx),
-    });
+  function removeAttachment(clientId) {
+    setForm((prev) => ({
+      ...prev,
+      sections: prev.sections.map((section) => ({
+        ...section,
+        lessons: (section.lessons || []).map((lesson) => ({
+          ...lesson,
+          attachments: (lesson.attachments || []).filter((att) => att.clientId !== clientId),
+        })),
+      })),
+    }));
   }
 
   function handleSave(submitForApproval) {
@@ -524,35 +684,17 @@ export default function CourseEditorForm({
 
                       {lesson.type === 'attachments' && (
                         <div className="flex flex-col gap-2">
-                          {(lesson.attachments || []).map((att, aIdx) => (
-                            <div key={`att-${aIdx}`} className="flex flex-wrap items-center gap-2">
-                              <input
-                                type="text"
-                                placeholder="Resource title"
-                                value={att.name}
-                                onChange={(e) =>
-                                  updateAttachment(sIdx, lIdx, aIdx, { name: e.target.value })
-                                }
-                                className="w-44 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-high px-2.5 py-1.5 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
-                              />
-                              <input
-                                type="url"
-                                placeholder="https://... resource URL"
-                                value={att.url}
-                                onChange={(e) =>
-                                  updateAttachment(sIdx, lIdx, aIdx, { url: e.target.value })
-                                }
-                                className="flex-1 min-w-[180px] rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-high px-2.5 py-1.5 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => removeAttachment(sIdx, lIdx, aIdx)}
-                                aria-label="Remove attachment"
-                                className="px-2 py-1.5 rounded border border-light-outline-variant text-error text-label-sm"
-                              >
-                                Remove
-                              </button>
-                            </div>
+                          {(lesson.attachments || []).map((att) => (
+                            <LessonAttachmentRow
+                              key={att.clientId}
+                              attachment={att}
+                              token={token}
+                              onChange={(patch) => updateAttachment(att.clientId, patch)}
+                              onRemove={() => removeAttachment(att.clientId)}
+                              onUploadingChange={(uploading) =>
+                                setAttachmentUploading(att.clientId, uploading)
+                              }
+                            />
                           ))}
                           <button
                             type="button"
@@ -614,7 +756,7 @@ export default function CourseEditorForm({
       <div className="flex flex-wrap items-center justify-end gap-3 pt-4 border-t border-light-outline-variant dark:border-dark-outline-variant">
         <button
           type="button"
-          disabled={submitting}
+          disabled={submitting || uploadingAttachments.size > 0}
           onClick={onCancel}
           className="px-4 py-2.5 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-lg text-light-on-surface-variant hover:text-light-on-surface"
         >
@@ -624,7 +766,7 @@ export default function CourseEditorForm({
         {!isEditingApproved && (
           <button
             type="button"
-            disabled={submitting}
+            disabled={submitting || uploadingAttachments.size > 0}
             onClick={() => handleSave(false)}
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-high font-label text-label-lg text-light-on-surface dark:text-dark-on-surface hover:border-coral-accent/60 disabled:opacity-60"
           >
@@ -635,7 +777,7 @@ export default function CourseEditorForm({
 
         <button
           type="button"
-          disabled={submitting}
+          disabled={submitting || uploadingAttachments.size > 0}
           onClick={() => handleSave(true)}
           className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded bg-light-secondary dark:bg-dark-primary text-light-on-secondary dark:text-dark-on-primary font-label text-label-lg hover:opacity-90 disabled:opacity-60"
         >

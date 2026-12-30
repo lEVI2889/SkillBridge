@@ -242,6 +242,19 @@ export default function CheckoutPage({
         window.location.assign(res.gatewayUrl);
         return;
       }
+      if (res.enrolled) {
+        const destination = itemType === 'premium' ? '/payments' : '/my-learning';
+        navigate(destination, {
+          replace: true,
+          state: {
+            notice:
+              itemType === 'premium'
+                ? 'Your Premium purchase completed successfully.'
+                : `${product.title} enrollment completed successfully.`,
+          },
+        });
+        return;
+      }
       navigate(
         `/payment/success?payment=${encodeURIComponent(res.paymentId || '')}&enrolled=${Boolean(
           res.enrolled

@@ -2,6 +2,7 @@ const { describe, it, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
+const pdfParse = require('pdf-parse');
 const { connectDB, disconnectDB } = require('../config/db');
 const { seedSkills } = require('../scripts/seedSkills');
 const { getJwtSecret } = require('../middleware/auth');
@@ -9,6 +10,10 @@ const {
   setGatewayAdapter,
   resetGatewayAdapter,
 } = require('../services/sslcommerzGateway');
+const {
+  setStripeClientFactory,
+  resetStripeClientFactory,
+} = require('../services/stripeGateway');
 const Skill = require('../models/Skill');
 const Course = require('../models/Course');
 const CareerTrack = require('../models/CareerTrack');
@@ -19,6 +24,7 @@ const CouponUsage = require('../models/CouponUsage');
 const CouponUserLimit = require('../models/CouponUserLimit');
 const Subscription = require('../models/Subscription');
 const User = require('../models/User');
+const Earning = require('../course-api/src/models/Earning');
 const {
   expirePendingPayments,
   reconcileExpiredPendingPayments,
@@ -32,6 +38,7 @@ let instructor2Token;
 let learner1Token;
 let learner2Token;
 let recruiterToken;
+let adminToken;
 
 let seededSkillIds = [];
 let freeCourseId;
@@ -127,7 +134,7 @@ describe('Phase 5 Checkout, Coupons, Subscriptions & Replica-Set Transactions', 
       });
     });
 
-    const [instRes, l1Res, l2Res, recRes] = await Promise.all([
+    const [instRes, l1Res, l2Res, recRes, adminRes] = await Promise.all([
       api('/api/auth/dev-login', {
         method: 'POST',
         body: { personaId: '640000000000000000000005' },
@@ -144,12 +151,17 @@ describe('Phase 5 Checkout, Coupons, Subscriptions & Replica-Set Transactions', 
         method: 'POST',
         body: { personaId: '640000000000000000000001' },
       }),
+      api('/api/auth/dev-login', {
+        method: 'POST',
+        body: { personaId: '640000000000000000000006' },
+      }),
     ]);
 
     instructor1Token = instRes.data.token;
     learner1Token = l1Res.data.token;
     learner2Token = l2Res.data.token;
     recruiterToken = recRes.data.token;
+    adminToken = adminRes.data.token;
 
     instructor2Token = jwt.sign(
       {
@@ -244,6 +256,7 @@ describe('Phase 5 Checkout, Coupons, Subscriptions & Replica-Set Transactions', 
   afterEach(() => {
     process.env.SSL_COMMERZ_IS_LIVE = 'false';
     resetGatewayAdapter();
+    resetStripeClientFactory();
   });
 
   after(async () => {
@@ -284,6 +297,14 @@ describe('Phase 5 Checkout, Coupons, Subscriptions & Replica-Set Transactions', 
     assert.equal(enrollRes.status, 200);
     assert.equal(enrollRes.data.enrolled, true);
     assert.equal(enrollRes.data.enrollment.status, 'active');
+
+    const myEnrollmentsRes = await api('/api/payments/enrollments', { token: learner1Token });
+    assert.equal(myEnrollmentsRes.status, 200);
+    assert.ok(
+      myEnrollmentsRes.data.enrollments.some(
+        (entry) => String(entry.course?._id) === freeCourseId && entry.status === 'active'
+      )
+    );
 
     // Duplicate enrollment while active -> 409
     const dupRes = await api('/api/payments/checkout', {
@@ -560,6 +581,30 @@ describe('Phase 5 Checkout, Coupons, Subscriptions & Replica-Set Transactions', 
     assert.equal(ipnRes.status, 200);
     assert.equal(successRes.status, 302);
     assert.match(successRes.location, /\/payment\/success\?payment=/);
+    assert.match(successRes.location, new RegExp(`tranId=${checkoutRes.data.transactionId}`));
+
+    const completedPayment = await Payment.findById(checkoutRes.data.paymentId).lean();
+    assert.equal(completedPayment.status, 'success');
+    assert.ok(completedPayment.paidAt);
+    const completedHistory = await api('/api/payments/mine', { token: learner1Token });
+    assert.equal(
+      completedHistory.data.payments.find(
+        (entry) => entry.transactionId === checkoutRes.data.transactionId
+      ).status,
+      'success'
+    );
+    const receiptRes = await api(`/api/payments/${checkoutRes.data.paymentId}/receipt`, {
+      token: learner1Token,
+    });
+    assert.equal(receiptRes.status, 200);
+    const receiptText = (await pdfParse(receiptRes.buffer)).text;
+    const learner = await User.findById(LEARNER_1_ID).lean();
+    assert.ok(receiptText.includes(checkoutRes.data.transactionId));
+    assert.ok(receiptText.includes('Fullstack Paid Track'));
+    assert.ok(receiptText.includes('BDT 2000.00'));
+    assert.ok(receiptText.includes(learner.name));
+    assert.ok(receiptText.includes(learner.email));
+    assert.ok(receiptText.includes('Payment Status: success'));
 
     // Learner 1 received paidCourse2Id (from checkout-time snapshot), did NOT receive trackCourse3Id,
     // and existing progress on paidCourseId remained 60%!
@@ -761,6 +806,238 @@ describe('Phase 5 Checkout, Coupons, Subscriptions & Replica-Set Transactions', 
     for (const p of myPay.data.payments) {
       assert.equal(p.gatewayResponse, undefined);
       assert.equal(p.gatewayValidationId, undefined);
+    }
+
+    // Payment History reconciliation verifies a missed callback server-side and fulfills atomically.
+    let statusCheckoutTx = '';
+    setGatewayAdapter({
+      async initSession(payload) {
+        statusCheckoutTx = payload.tran_id;
+        return { status: 'SUCCESS', GatewayPageURL: 'https://sandbox.sslcommerz.com/gw/status-check' };
+      },
+      async queryTransaction({ transactionId }) {
+        return {
+          APIConnect: 'DONE',
+          status: 'VALID',
+          tran_id: transactionId,
+          val_id: 'STATUS_VALID_1',
+          amount: '1500.00',
+          currency: 'BDT',
+        };
+      },
+    });
+    const missedCallbackCheckout = await api('/api/payments/checkout', {
+      method: 'POST',
+      token: learner2Token,
+      body: {
+        itemType: 'course',
+        itemId: paidCourse2Id,
+        phone: '+8801711000013',
+      },
+    });
+    assert.equal(missedCallbackCheckout.status, 201);
+    assert.equal(statusCheckoutTx, missedCallbackCheckout.data.transactionId);
+    assert.equal(
+      (await Payment.findById(missedCallbackCheckout.data.paymentId).lean()).status,
+      'pending'
+    );
+
+    const reconciledHistory = await api('/api/payments/mine', { token: learner2Token });
+    const reconciledPayment = reconciledHistory.data.payments.find(
+      (entry) => entry.transactionId === statusCheckoutTx
+    );
+    assert.equal(reconciledPayment.status, 'success');
+    assert.ok(
+      await Enrollment.exists({ learner: LEARNER_2_ID, course: paidCourse2Id, status: 'active' })
+    );
+    const reconciledReceipt = await api(
+      `/api/payments/${missedCallbackCheckout.data.paymentId}/receipt`,
+      { token: learner2Token }
+    );
+    assert.equal(reconciledReceipt.status, 200);
+    assert.equal(reconciledReceipt.buffer.subarray(0, 5).toString('utf8'), '%PDF-');
+  });
+
+  it('5A. reconciles paid Stripe sessions, credits instructor earnings, and exposes the sale to admins', async () => {
+    const oldStripeSecret = process.env.STRIPE_SECRET_KEY;
+    const oldStripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+    const oldPlatformFee = process.env.PLATFORM_FEE_PERCENT;
+    process.env.STRIPE_SECRET_KEY = 'sk_test_payment_reconciliation';
+    process.env.STRIPE_WEBHOOK_SECRET = 'whsec_payment_reconciliation';
+    process.env.PLATFORM_FEE_PERCENT = '20';
+
+    const transactionId = `SB_STRIPE_${Date.now()}`;
+    const stripeSessions = new Map();
+    let webhookEvent = null;
+    const payment = await Payment.create({
+      user: LEARNER_2_ID,
+      itemType: 'course',
+      itemId: trackCourse3Id,
+      itemName: 'Replacement Track Course Three',
+      unitPrice: 900,
+      amount: 900,
+      status: 'pending',
+      provider: 'stripe',
+      transactionId,
+      stripeSessionId: 'cs_test_payment_reconciliation',
+      chargedAmount: 750,
+      chargeCurrency: 'usd',
+      gatewaySessionInitialized: true,
+    });
+    stripeSessions.set(payment.stripeSessionId, {
+      id: payment.stripeSessionId,
+      payment_status: 'paid',
+      currency: 'usd',
+      amount_total: 750,
+      payment_intent: 'pi_test_payment_reconciliation',
+    });
+
+    setStripeClientFactory(() => ({
+      checkout: {
+        sessions: {
+          async retrieve(sessionId) {
+            const session = stripeSessions.get(sessionId);
+            assert.ok(session);
+            return session;
+          },
+        },
+      },
+      webhooks: {
+        constructEvent() {
+          return webhookEvent;
+        },
+      },
+    }));
+
+    try {
+      const statusRes = await api(`/api/payments/status/${transactionId}`, {
+        token: learner2Token,
+      });
+      assert.equal(statusRes.status, 200);
+      assert.equal(statusRes.data.payment.status, 'success');
+
+      const savedPayment = await Payment.findById(payment._id).lean();
+      assert.equal(savedPayment.status, 'success');
+      assert.ok(savedPayment.paidAt);
+      assert.equal(savedPayment.stripePaymentIntentId, 'pi_test_payment_reconciliation');
+      assert.ok(
+        await Enrollment.exists({
+          learner: LEARNER_2_ID,
+          course: trackCourse3Id,
+          payment: payment._id,
+          status: 'active',
+        })
+      );
+
+      const earning = await Earning.findOne({ payment: payment._id }).lean();
+      assert.equal(String(earning.instructor), '640000000000000000000005');
+      assert.equal(earning.gross, 900);
+      assert.equal(earning.platformFee, 180);
+      assert.equal(earning.net, 720);
+      assert.equal(earning.status, 'available');
+
+      const walletRes = await api('/api/earnings/summary', { token: instructor1Token });
+      assert.equal(walletRes.status, 200);
+      assert.ok(walletRes.data.availableBalance >= earning.net);
+
+      const adminPayments = await api(
+        `/api/payments/admin?status=success&search=${encodeURIComponent(transactionId)}`,
+        { token: adminToken }
+      );
+      assert.equal(adminPayments.status, 200);
+      assert.ok(
+        adminPayments.data.payments.some(
+          (entry) =>
+            entry.transactionId === transactionId &&
+            entry.provider === 'stripe' &&
+            entry.status === 'success'
+        )
+      );
+
+      const webhookTransactionId = `SB_STRIPE_WEBHOOK_${Date.now()}`;
+      const webhookPayment = await Payment.create({
+        user: LEARNER_1_ID,
+        itemType: 'course',
+        itemId: trackCourse3Id,
+        itemName: 'Replacement Track Course Three',
+        unitPrice: 900,
+        amount: 900,
+        status: 'pending',
+        provider: 'stripe',
+        transactionId: webhookTransactionId,
+        stripeSessionId: 'cs_test_webhook_retry',
+        chargedAmount: 750,
+        chargeCurrency: 'usd',
+        gatewaySessionInitialized: true,
+      });
+      stripeSessions.set(webhookPayment.stripeSessionId, {
+        id: webhookPayment.stripeSessionId,
+        payment_status: 'paid',
+        currency: 'usd',
+        amount_total: 750,
+        payment_intent: 'pi_test_webhook_retry',
+      });
+      webhookEvent = {
+        type: 'checkout.session.completed',
+        data: {
+          object: {
+            id: webhookPayment.stripeSessionId,
+            client_reference_id: webhookTransactionId,
+          },
+        },
+      };
+
+      const originalEarningUpsert = Earning.findOneAndUpdate.bind(Earning);
+      let failWalletWrite = true;
+      Earning.findOneAndUpdate = async function (filter, ...args) {
+        if (failWalletWrite && String(filter.payment) === String(webhookPayment._id)) {
+          failWalletWrite = false;
+          throw new Error('Simulated wallet write failure.');
+        }
+        return originalEarningUpsert(filter, ...args);
+      };
+
+      const sendWebhook = () =>
+        fetch(`${baseUrl}/api/payments/stripe/webhook`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'stripe-signature': 'test-signature',
+          },
+          body: JSON.stringify({ type: webhookEvent.type }),
+        });
+
+      try {
+        const failedWebhook = await sendWebhook();
+        assert.equal(failedWebhook.status, 500);
+        assert.equal(
+          (await Payment.findById(webhookPayment._id).lean()).status,
+          'pending'
+        );
+        assert.equal(
+          await Enrollment.exists({ learner: LEARNER_1_ID, course: trackCourse3Id }),
+          null
+        );
+
+        const retriedWebhook = await sendWebhook();
+        assert.equal(retriedWebhook.status, 200);
+        assert.equal(
+          (await Payment.findById(webhookPayment._id).lean()).status,
+          'success'
+        );
+        assert.ok(
+          await Earning.exists({ payment: webhookPayment._id, status: 'available' })
+        );
+      } finally {
+        Earning.findOneAndUpdate = originalEarningUpsert;
+      }
+    } finally {
+      if (oldStripeSecret === undefined) delete process.env.STRIPE_SECRET_KEY;
+      else process.env.STRIPE_SECRET_KEY = oldStripeSecret;
+      if (oldStripeWebhookSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
+      else process.env.STRIPE_WEBHOOK_SECRET = oldStripeWebhookSecret;
+      if (oldPlatformFee === undefined) delete process.env.PLATFORM_FEE_PERCENT;
+      else process.env.PLATFORM_FEE_PERCENT = oldPlatformFee;
     }
   });
 

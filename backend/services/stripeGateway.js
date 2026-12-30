@@ -1,5 +1,7 @@
 const Stripe = require('stripe');
 
+let activeClientFactory = null;
+
 function httpError(status, message) {
   const error = new Error(message);
   error.status = status;
@@ -12,7 +14,15 @@ function getStripeClient() {
   if (!secretKey) {
     throw httpError(503, 'Stripe is not configured: set STRIPE_SECRET_KEY');
   }
-  return new Stripe(secretKey);
+  return activeClientFactory ? activeClientFactory(secretKey) : new Stripe(secretKey);
+}
+
+function setStripeClientFactory(factory) {
+  activeClientFactory = factory;
+}
+
+function resetStripeClientFactory() {
+  activeClientFactory = null;
 }
 
 function getStripeCurrency() {
@@ -78,6 +88,8 @@ function assertStripeOrDevelopmentFallback() {
 
 module.exports = {
   getStripeClient,
+  setStripeClientFactory,
+  resetStripeClientFactory,
   getStripeCurrency,
   getPaymentProvider,
   convertBdtAmount,

@@ -72,7 +72,11 @@ describe('Course Frontend API Client Contracts', () => {
         );
       }
       return new Response(
-        JSON.stringify({ url: 'https://res.cloudinary.com/demo/thumb.png', courses: [] }),
+        JSON.stringify({
+          name: 'lesson-notes.pdf',
+          url: 'https://res.cloudinary.com/demo/thumb.png',
+          courses: [],
+        }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     };
@@ -87,6 +91,18 @@ describe('Course Frontend API Client Contracts', () => {
       assert.equal(calls[0].url, '/api/uploads/thumbnail');
       assert.equal(calls[0].options.headers.Authorization, 'Bearer jwt-instructor-123');
       assert.equal(calls[0].options.headers['Content-Type'], undefined);
+
+      const attachmentForm = new FormData();
+      attachmentForm.append(
+        'attachment',
+        new Blob(['lesson notes'], { type: 'application/pdf' }),
+        'lesson-notes.pdf'
+      );
+      const attachment = await api.uploadLessonAttachment(attachmentForm);
+      assert.equal(attachment.name, 'lesson-notes.pdf');
+      assert.equal(calls[1].url, '/api/uploads/lesson-attachment');
+      assert.equal(calls[1].options.headers.Authorization, 'Bearer jwt-instructor-123');
+      assert.equal(calls[1].options.headers['Content-Type'], undefined);
       assert.equal(store.get('skillbridge_token'), undefined);
 
       await assert.rejects(

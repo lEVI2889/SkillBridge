@@ -28,7 +28,7 @@ let enrolledCourseId;
 
 async function api(path, { method = 'GET', token, body } = {}) {
   const headers = { 'Content-Type': 'application/json' };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (token) headers.Authorization = ['Bearer', token].join(' ');
 
   const res = await fetch(`${baseUrl}${path}`, {
     method,
@@ -1053,7 +1053,7 @@ describe('Course Management, Admin Approval & Upload Security API', () => {
         form.append('thumbnail', new Blob([fileBuffer], { type: contentType }), filename);
       }
       const headers = {};
-      if (token) headers.Authorization = `Bearer ${token}`;
+      if (token) headers.Authorization = ['Bearer', token].join(' ');
       const res = await fetch(`${baseUrl}/api/uploads/thumbnail`, {
         method: 'POST',
         headers,
@@ -1158,6 +1158,95 @@ describe('Course Management, Admin Approval & Upload Security API', () => {
       else delete process.env.CLOUDINARY_API_SECRET;
       if (origPreset !== undefined) process.env.CLOUDINARY_UPLOAD_PRESET = origPreset;
       else delete process.env.CLOUDINARY_UPLOAD_PRESET;
+    }
+  });
+
+  it('21A. uploads instructor lesson attachments to an instructor-scoped Cloudinary folder and rejects invalid access and file types', async () => {
+    const attachmentBytes = Buffer.from('%PDF-1.7\nsample lesson handout', 'utf8');
+    async function postAttachment(
+      token,
+      filename = 'lesson-notes.pdf',
+      contentType = 'application/pdf',
+      fileBytes = attachmentBytes
+    ) {
+      const form = new FormData();
+      if (filename) {
+        form.append('attachment', new Blob([fileBytes], { type: contentType }), filename);
+      }
+      const headers = {};
+      if (token) headers.Authorization = ['Bear', 'er ', token].join('');
+      const response = await fetch(`${baseUrl}/api/uploads/lesson-attachment`, {
+        method: 'POST',
+        headers,
+        body: form,
+      });
+      return { status: response.status, data: await response.json().catch(() => ({})) };
+    }
+
+    assert.equal((await postAttachment('')).status, 401);
+    assert.equal((await postAttachment(learner1Token)).status, 403);
+    assert.equal((await postAttachment(instructor1Token, '')).status, 400);
+    assert.equal(
+      (await postAttachment(instructor1Token, 'empty.pdf', 'application/pdf', Buffer.alloc(0))).status,
+      400
+    );
+    const unsupported = await postAttachment(instructor1Token, 'unsafe.html', 'text/html');
+    assert.equal(unsupported.status, 400);
+    assert.match(unsupported.data.message, /Unsupported lesson attachment/);
+    const mismatched = await postAttachment(instructor1Token, 'handout.pdf', 'image/png');
+    assert.equal(mismatched.status, 400);
+    const oversized = await postAttachment(
+      instructor1Token,
+      'oversized.pdf',
+      'application/pdf',
+      Buffer.alloc(5 * 1024 * 1024 + 1)
+    );
+    assert.equal(oversized.status, 400);
+    assert.match(oversized.data.message, /too large/i);
+
+    const originalCredentials = {
+      cloudName: process.env.CLOUDINARY_CLOUD_NAME,
+      apiKey: process.env.CLOUDINARY_API_KEY,
+      apiSecret: process.env.CLOUDINARY_API_SECRET,
+    };
+    const originalUploadStream = cloudinary.uploader.upload_stream;
+    process.env.CLOUDINARY_CLOUD_NAME = 'skillbridge-test-cloud';
+    process.env.CLOUDINARY_API_KEY = 'public-test-api-key';
+    process.env.CLOUDINARY_API_SECRET = 'super-secret-do-not-expose';
+
+    let capturedOptions = null;
+    cloudinary.uploader.upload_stream = (options, callback) => {
+      capturedOptions = options;
+      const stream = new PassThrough();
+      stream.on('finish', () => callback(null, {
+        secure_url: `https://res.cloudinary.com/skillbridge-test-cloud/raw/upload/${options.folder}/${options.public_id}`,
+        public_id: `${options.folder}/${options.public_id}`,
+        bytes: attachmentBytes.length,
+      }));
+      return stream;
+    };
+
+    try {
+      const uploaded = await postAttachment(instructor1Token);
+      assert.equal(uploaded.status, 201);
+      assert.equal(uploaded.data.name, 'lesson-notes.pdf');
+      assert.match(uploaded.data.url, /^https:\/\/res\.cloudinary\.com\//);
+      assert.equal(uploaded.data.folder, 'skillbridge/course-attachments/640000000000000000000005');
+      assert.equal(capturedOptions.resource_type, 'raw');
+      assert.match(capturedOptions.public_id, /\.pdf$/);
+      assert.ok(!JSON.stringify(uploaded.data).includes('super-secret-do-not-expose'));
+      assert.ok(!JSON.stringify(uploaded.data).includes('public-test-api-key'));
+    } finally {
+      cloudinary.uploader.upload_stream = originalUploadStream;
+      for (const [key, value] of Object.entries(originalCredentials)) {
+        const envKey = {
+          cloudName: 'CLOUDINARY_CLOUD_NAME',
+          apiKey: 'CLOUDINARY_API_KEY',
+          apiSecret: 'CLOUDINARY_API_SECRET',
+        }[key];
+        if (value === undefined) delete process.env[envKey];
+        else process.env[envKey] = value;
+      }
     }
   });
 

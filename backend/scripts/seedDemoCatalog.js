@@ -244,6 +244,218 @@ const extraCourseBlueprints = [
     skills: ['JavaScript', 'HTML & CSS'],
     status: 'archived',
   },
+  {
+    key: 'farhan-course-component-testing',
+    instructor: INSTRUCTOR_ONE,
+    title: 'Testing React Components with Confidence',
+    description: 'Practice component tests, realistic interactions, and useful regression coverage.',
+    price: 1250,
+    level: 'intermediate',
+    skills: ['React', 'JavaScript', 'Git'],
+    status: 'published',
+  },
+  {
+    key: 'farhan-course-accessibility-audits',
+    instructor: INSTRUCTOR_ONE,
+    title: 'Accessibility Audits for Web Products',
+    description: 'Evaluate keyboard access, semantic structure, contrast, and accessible interaction flows.',
+    price: 1450,
+    level: 'intermediate',
+    skills: ['HTML & CSS', 'UI/UX Design', 'JavaScript'],
+    status: 'published',
+  },
+  {
+    key: 'farhan-course-api-frontend',
+    instructor: INSTRUCTOR_ONE,
+    title: 'Connecting React Interfaces to APIs',
+    description: 'Handle loading, error, and success states while integrating frontend features with REST APIs.',
+    price: 1650,
+    level: 'intermediate',
+    skills: ['React', 'REST APIs', 'JavaScript'],
+    status: 'approved',
+  },
+  {
+    key: 'farhan-course-design-tokens',
+    instructor: INSTRUCTOR_ONE,
+    title: 'Design Tokens for Consistent Interfaces',
+    description: 'Create reusable color, spacing, and typography decisions for maintainable product interfaces.',
+    price: 1050,
+    level: 'beginner',
+    skills: ['UI/UX Design', 'Tailwind CSS', 'HTML & CSS'],
+    status: 'approved',
+  },
+  {
+    key: 'farhan-course-frontend-capstone',
+    instructor: INSTRUCTOR_ONE,
+    title: 'Frontend Product Capstone',
+    description: 'Plan and build a polished interface feature with clear acceptance criteria and review notes.',
+    price: 2200,
+    level: 'advanced',
+    skills: ['React', 'TypeScript', 'Communication'],
+    status: 'draft',
+  },
+  {
+    key: 'farhan-course-browser-debugging',
+    instructor: INSTRUCTOR_ONE,
+    title: 'Browser Debugging and Web Performance',
+    description: 'Use browser tools to diagnose layout, network, and runtime issues in web applications.',
+    price: 1350,
+    level: 'intermediate',
+    skills: ['JavaScript', 'HTML & CSS', 'Git'],
+    status: 'pending',
+  },
+  {
+    key: 'farhan-course-advanced-css',
+    instructor: INSTRUCTOR_ONE,
+    title: 'Advanced CSS Layout Systems',
+    description: 'A focused revision of advanced grid, responsive layout, and maintainable CSS patterns.',
+    price: 1550,
+    level: 'advanced',
+    skills: ['HTML & CSS', 'Tailwind CSS', 'UI/UX Design'],
+    status: 'rejected',
+    rejectionReason: 'Please add lesson-level outcomes and a practical assessment.',
+  },
+  {
+    key: 'farhan-course-node-testing',
+    instructor: INSTRUCTOR_ONE,
+    title: 'Testing Node.js Services',
+    description: 'Draft a practical sequence for testing service logic, API boundaries, and failure cases.',
+    price: 1750,
+    level: 'intermediate',
+    skills: ['Node.js', 'Express.js', 'REST APIs'],
+    status: 'published',
+  },
+  {
+    key: 'tanvir-course-data-cleaning',
+    instructor: INSTRUCTOR_TWO,
+    title: 'Practical Data Cleaning with Python',
+    description: 'Prepare inconsistent datasets with repeatable checks and clear transformation steps.',
+    price: 1550,
+    level: 'beginner',
+    skills: ['Python', 'Data Analysis', 'Communication'],
+    status: 'published',
+  },
+  {
+    key: 'tanvir-course-sql-optimization',
+    instructor: INSTRUCTOR_TWO,
+    title: 'SQL Query Optimization Essentials',
+    description: 'Read query plans, choose practical indexes, and improve common reporting queries.',
+    price: 1850,
+    level: 'intermediate',
+    skills: ['SQL', 'PostgreSQL', 'Data Analysis'],
+    status: 'published',
+  },
+  {
+    key: 'tanvir-course-analytics-storytelling',
+    instructor: INSTRUCTOR_TWO,
+    title: 'Analytics Storytelling for Teams',
+    description: 'Turn analysis into concise, evidence-based recommendations for product and business teams.',
+    price: 1300,
+    level: 'beginner',
+    skills: ['Data Analysis', 'Communication', 'SQL'],
+    status: 'published',
+  },
+  {
+    key: 'tanvir-course-ml-evaluation',
+    instructor: INSTRUCTOR_TWO,
+    title: 'Evaluating Applied Machine Learning Models',
+    description: 'Compare model baselines, interpret evaluation metrics, and communicate limitations responsibly.',
+    price: 2450,
+    level: 'advanced',
+    skills: ['Machine Learning', 'Python', 'Data Analysis'],
+    status: 'published',
+  },
+  {
+    key: 'tanvir-course-dashboard-data',
+    instructor: INSTRUCTOR_TWO,
+    title: 'Building Reliable Reporting Datasets',
+    description: 'Design dependable dataset refreshes, validation checks, and reporting handoffs.',
+    price: 1750,
+    level: 'intermediate',
+    skills: ['SQL', 'PostgreSQL', 'Communication'],
+    status: 'approved',
+  },
+  {
+    key: 'tanvir-course-python-automation',
+    instructor: INSTRUCTOR_TWO,
+    title: 'Python Automation for Analysts',
+    description: 'Automate repeatable file, data preparation, and quality-check tasks with Python.',
+    price: 1600,
+    level: 'intermediate',
+    skills: ['Python', 'Data Analysis', 'Git'],
+    status: 'approved',
+  },
+  {
+    key: 'tanvir-course-cloud-data',
+    instructor: INSTRUCTOR_TWO,
+    title: 'Cloud Data Workflows with AWS',
+    description: 'Survey practical cloud storage, deployment, and data workflow decisions for small teams.',
+    price: 2650,
+    level: 'advanced',
+    skills: ['AWS', 'Docker', 'Python'],
+    status: 'approved',
+  },
+  {
+    key: 'tanvir-course-analytics-capstone',
+    instructor: INSTRUCTOR_TWO,
+    title: 'Data Analyst Portfolio Capstone',
+    description: 'Draft a portfolio project that answers a measurable question with transparent analysis.',
+    price: 2100,
+    level: 'intermediate',
+    skills: ['SQL', 'Python', 'Data Analysis'],
+    status: 'draft',
+  },
+  {
+    key: 'tanvir-course-warehouse-modeling',
+    instructor: INSTRUCTOR_TWO,
+    title: 'Data Warehouse Modeling Foundations',
+    description: 'Develop a clear outline for dimensional models and dependable analytical datasets.',
+    price: 2300,
+    level: 'advanced',
+    skills: ['SQL', 'PostgreSQL', 'Data Analysis'],
+    status: 'draft',
+  },
+  {
+    key: 'tanvir-course-data-quality',
+    instructor: INSTRUCTOR_TWO,
+    title: 'Data Quality Checks for Reporting',
+    description: 'A reporting workflow submitted for instructor review with practical validation examples.',
+    price: 1450,
+    level: 'beginner',
+    skills: ['SQL', 'Python', 'Communication'],
+    status: 'pending',
+  },
+  {
+    key: 'tanvir-course-ml-feature-work',
+    instructor: INSTRUCTOR_TWO,
+    title: 'Feature Preparation for ML Projects',
+    description: 'A course proposal covering data preparation, repeatable experiments, and model inputs.',
+    price: 2250,
+    level: 'advanced',
+    skills: ['Machine Learning', 'Python', 'Data Analysis'],
+    status: 'pending',
+  },
+  {
+    key: 'tanvir-course-legacy-sql',
+    instructor: INSTRUCTOR_TWO,
+    title: 'Legacy SQL Reporting Workflows',
+    description: 'An archived course kept to demonstrate historical course management.',
+    price: 950,
+    level: 'intermediate',
+    skills: ['SQL', 'PostgreSQL', 'Communication'],
+    status: 'archived',
+  },
+  {
+    key: 'tanvir-course-statistics',
+    instructor: INSTRUCTOR_TWO,
+    title: 'Statistics for Everyday Data Decisions',
+    description: 'A revised course outline introducing practical statistical reasoning for analysts.',
+    price: 1750,
+    level: 'intermediate',
+    skills: ['Data Analysis', 'Python', 'Communication'],
+    status: 'rejected',
+    rejectionReason: 'Please add a worked example and measurable learner outcomes.',
+  },
 ];
 
 function stableId(key) {
@@ -659,7 +871,15 @@ async function seedDemoCatalog({ manageConnection = true } = {}) {
         sections: buildSections(blueprint.title),
         status: blueprint.status,
         rejectionReason: blueprint.rejectionReason || '',
-        submittedAt: new Date(Date.now() - 3 * 86400000),
+        submittedAt: ['pending', 'approved', 'published', 'rejected'].includes(blueprint.status)
+          ? new Date(Date.now() - 3 * 86400000)
+          : null,
+        approvedAt: ['approved', 'published'].includes(blueprint.status)
+          ? new Date(Date.now() - 2 * 86400000)
+          : null,
+        publishedAt: blueprint.status === 'published'
+          ? new Date(Date.now() - 2 * 86400000)
+          : null,
       });
       extraCoursesByKey.set(blueprint.key, course);
     }
@@ -695,6 +915,108 @@ async function seedDemoCatalog({ manageConnection = true } = {}) {
       status: 'published',
       approvedAt: new Date(Date.now() - 43 * 86400000),
     });
+    const trackBlueprints = [
+      {
+        key: 'farhan-full-stack',
+        instructor: instructorOne,
+        title: 'Full-Stack Web API Career Path',
+        description: 'Build reliable API foundations and connect them to practical frontend features.',
+        courses: ['farhan-node-api', 'farhan-course-node-testing', 'farhan-course-api-frontend'],
+        targetRole: 'Full-Stack JavaScript Developer',
+        price: 4200,
+        status: 'published',
+      },
+      {
+        key: 'farhan-accessible-interfaces',
+        instructor: instructorOne,
+        title: 'Accessible Interface Engineer Path',
+        description: 'Create inclusive interfaces with accessible structure, reusable components, and thoughtful testing.',
+        courses: ['farhan-course-accessibility-audits', 'farhan-course-component-testing', 'farhan-course-design-tokens'],
+        targetRole: 'Frontend Accessibility Developer',
+        price: 3750,
+        status: 'published',
+      },
+      {
+        key: 'farhan-ui-portfolio-draft',
+        instructor: instructorOne,
+        title: 'UI Engineering Portfolio Track',
+        description: 'A draft learning path for building a review-ready interface engineering portfolio.',
+        courses: ['farhan-react-ui', 'farhan-course-frontend-capstone', 'farhan-course-advanced-css'],
+        targetRole: 'UI Engineer',
+        price: 3900,
+        status: 'draft',
+      },
+      {
+        key: 'farhan-architecture-draft',
+        instructor: instructorOne,
+        title: 'Modern Frontend Architecture Track',
+        description: 'A draft sequence covering typed interfaces, browser debugging, and maintainable application structure.',
+        courses: ['farhan-typescript', 'farhan-course-browser-debugging', 'farhan-course-review'],
+        targetRole: 'Frontend Engineer',
+        price: 4100,
+        status: 'draft',
+      },
+      {
+        key: 'tanvir-applied-analytics',
+        instructor: instructorTwo,
+        title: 'Applied Data Analytics Career Path',
+        description: 'Develop practical Python, SQL, and communication skills for entry-level analytics work.',
+        courses: ['tanvir-python-analysis', 'tanvir-course-data-cleaning', 'tanvir-course-analytics-storytelling'],
+        targetRole: 'Data Analyst',
+        price: 3650,
+        status: 'published',
+      },
+      {
+        key: 'tanvir-ml-cloud',
+        instructor: instructorTwo,
+        title: 'Machine Learning and Cloud Data Path',
+        description: 'Combine model evaluation, cloud deployment, and data analysis for applied ML roles.',
+        courses: ['tanvir-machine-learning', 'tanvir-cloud-deploy', 'tanvir-course-ml-evaluation'],
+        targetRole: 'Applied Machine Learning Associate',
+        price: 4950,
+        status: 'published',
+      },
+      {
+        key: 'tanvir-reporting-draft',
+        instructor: instructorTwo,
+        title: 'Business Reporting Specialist Track',
+        description: 'A draft track outline for dependable reporting, data quality, and analyst communication.',
+        courses: ['tanvir-sql-reporting', 'tanvir-course-data-quality', 'tanvir-course-analytics-capstone'],
+        targetRole: 'Reporting Analyst',
+        price: 3500,
+        status: 'draft',
+      },
+      {
+        key: 'tanvir-data-platform-draft',
+        instructor: instructorTwo,
+        title: 'Data Platform Foundations Track',
+        description: 'A draft progression through relational modeling, warehouse design, and cloud workflows.',
+        courses: ['tanvir-postgres', 'tanvir-course-warehouse-modeling', 'tanvir-course-cloud-data'],
+        targetRole: 'Junior Data Engineer',
+        price: 4300,
+        status: 'draft',
+      },
+    ];
+    const additionalTracks = new Map();
+    for (const blueprint of trackBlueprints) {
+      const track = await saveRecord(CareerTrack, `track:${blueprint.key}`, {
+        title: blueprint.title,
+        description: blueprint.description,
+        instructor: blueprint.instructor._id,
+        courses: blueprint.courses.map((key) =>
+          course(key) || extraCoursesByKey.get(key)
+        ).map((item) => {
+          if (!item) throw new Error(`Career track ${blueprint.key} references a missing course.`);
+          return item._id;
+        }),
+        targetRole: blueprint.targetRole,
+        price: blueprint.price,
+        isFree: false,
+        status: blueprint.status,
+        approvedAt: blueprint.status === 'published' ? new Date(Date.now() - 2 * 86400000) : null,
+      });
+      additionalTracks.set(blueprint.key, track);
+    }
 
     const paidOneCourses = courseBlueprints
       .filter((item) => item.instructor === INSTRUCTOR_ONE && item.price > 0)
@@ -969,6 +1291,18 @@ async function seedDemoCatalog({ manageConnection = true } = {}) {
       couponCode: 'SAVE15',
       paidDaysAgo: 19,
     });
+    const instructorTwoMlPayment = await createPaidPayment({
+      key: 'reviewer-tanvir-ml-course',
+      userId: reviewerUsers[0]._id,
+      course: course('tanvir-machine-learning'),
+      paidDaysAgo: 12,
+    });
+    const instructorTwoCloudPayment = await createPaidPayment({
+      key: 'reviewer-tanvir-cloud-course',
+      userId: reviewerUsers[1]._id,
+      course: course('tanvir-cloud-deploy'),
+      paidDaysAgo: 8,
+    });
     const refundedPayment = await createPaidPayment({
       key: 'reviewer-postgres-refund',
       userId: reviewerUsers[0]._id,
@@ -992,6 +1326,68 @@ async function seedDemoCatalog({ manageConnection = true } = {}) {
     void paidTrack;
     void instructorOneCoursePayment;
     void instructorTwoCoursePayment;
+    void instructorTwoMlPayment;
+    void instructorTwoCloudPayment;
+
+    const learnerTrackProgress = [
+      {
+        learner: learnerOne,
+        track: trackOne,
+        courses: [
+          { course: course('farhan-javascript-apps'), progressPercent: 40 },
+          { course: course('farhan-react-ui'), progressPercent: 100 },
+          { course: course('farhan-typescript'), progressPercent: 100 },
+        ],
+      },
+      {
+        learner: learnerOne,
+        track: trackTwo,
+        courses: [
+          { course: course('tanvir-python-analysis'), progressPercent: 100 },
+          { course: course('tanvir-sql-reporting'), progressPercent: 40 },
+          { course: course('tanvir-postgres'), progressPercent: 0 },
+        ],
+      },
+      {
+        learner: learnerTwo,
+        track: trackOne,
+        courses: [
+          { course: course('farhan-javascript-apps'), progressPercent: 40 },
+          { course: course('farhan-react-ui'), progressPercent: 20 },
+          { course: course('farhan-typescript'), progressPercent: 0 },
+        ],
+      },
+      {
+        learner: learnerTwo,
+        track: trackTwo,
+        courses: [
+          { course: course('tanvir-python-analysis'), progressPercent: 50 },
+          { course: course('tanvir-sql-reporting'), progressPercent: 100 },
+          { course: course('tanvir-postgres'), progressPercent: 0 },
+        ],
+      },
+    ];
+    for (const plan of learnerTrackProgress) {
+      for (const [index, item] of plan.courses.entries()) {
+        const enrolledAt = new Date(Date.now() - (30 - index * 4) * 86400000);
+        const completed = item.progressPercent === 100;
+        const enrollment = await Enrollment.findOneAndUpdate(
+          { learner: plan.learner._id, course: item.course._id },
+          {
+            $set: {
+              careerTrack: plan.track._id,
+              status: completed ? 'completed' : 'active',
+              progressPercent: item.progressPercent,
+              completedAt: completed ? new Date(Date.now() - 5 * 86400000) : null,
+              demo: true,
+            },
+            $setOnInsert: { enrolledAt },
+          },
+          { upsert: true, new: true, runValidators: true }
+        );
+        await recordInManifest(Enrollment.collection.collectionName, enrollment._id);
+      }
+    }
 
     const onceCoupon = coupons.get('ONCE5');
     const m3CouponUsage = await CouponUsage.findOne({ payment: m3Payment._id, coupon: onceCoupon._id });
@@ -1012,6 +1408,7 @@ async function seedDemoCatalog({ manageConnection = true } = {}) {
     const outcomes = [
       { learner: reviewerUsers[2]._id, course: course('farhan-typescript')._id, status: 'hired', daysAgo: 7 },
       { learner: reviewerUsers[3]._id, course: course('tanvir-sql-reporting')._id, status: 'interviewed', daysAgo: 5 },
+      { learner: learnerOne._id, course: firstPaidCourse._id, status: 'hired', daysAgo: 6 },
     ];
     for (const [index, outcome] of outcomes.entries()) {
       await saveRecord(DemoHiringOutcome, `hiring:${index + 1}`, {

@@ -24,6 +24,24 @@ const thumbnailUpload = multer({
   },
 });
 
+const lessonAttachmentUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: controller.MAX_THUMBNAIL_SIZE_BYTES,
+    files: 1,
+  },
+  fileFilter: (req, file, cb) => {
+    if (!controller.isAllowedAttachment(file)) {
+      const err = new Error(
+        `Unsupported lesson attachment. Allowed file types: ${controller.ALLOWED_ATTACHMENT_EXTENSIONS.join(', ')}.`
+      );
+      err.status = 400;
+      return cb(err, false);
+    }
+    return cb(null, true);
+  },
+});
+
 router.get(
   '/cloudinary-signature',
   requireAuth,
@@ -37,6 +55,14 @@ router.post(
   requireRole('instructor'),
   thumbnailUpload.single('thumbnail'),
   controller.uploadThumbnail
+);
+
+router.post(
+  '/lesson-attachment',
+  requireAuth,
+  requireRole('instructor'),
+  lessonAttachmentUpload.single('attachment'),
+  controller.uploadLessonAttachment
 );
 
 router.post(

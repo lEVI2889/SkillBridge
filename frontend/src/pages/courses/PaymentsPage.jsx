@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { AlertCircle, Download, Receipt, RefreshCw } from 'lucide-react';
 import { api } from '../../api/client';
 import { LocalDevAuthBar, RoleGateNotice } from '../../components/LocalDevAuthBar';
@@ -24,6 +24,8 @@ export default function PaymentsPage({
   onSelectPersona,
   onSignOut,
 }) {
+  const location = useLocation();
+  const notice = typeof location.state?.notice === 'string' ? location.state.notice : '';
   const [loadedState, setLoadedState] = useState({ scopeKey: '', data: [] });
   const [loading, setLoading] = useState(false);
   const [errorState, setErrorState] = useState({ scopeKey: '', message: '' });
@@ -188,6 +190,15 @@ export default function PaymentsPage({
         onSignOut={onSignOut}
       />
 
+      {notice && (
+        <p
+          role="status"
+          className="rounded-md border border-success/40 bg-success/10 px-4 py-3 font-body text-body-sm text-success"
+        >
+          {notice}
+        </p>
+      )}
+
       {!isSignedIn ? (
         <RoleGateNotice
           auth={auth}
@@ -248,7 +259,7 @@ export default function PaymentsPage({
                     <span
                       className={`px-2.5 py-0.5 rounded-full font-label text-[11px] uppercase ${badgeClass}`}
                     >
-                      {payment.status}
+                      {payment.status === 'success' ? 'Paid / Successful' : payment.status}
                     </span>
                   </div>
                   <h2 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">

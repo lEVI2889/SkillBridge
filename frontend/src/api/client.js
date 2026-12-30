@@ -347,6 +347,8 @@ export const api = {
     request(`/api/admin/courses/${id}/review`, { ...opts, method: 'POST', body: payload }),
   uploadCourseThumbnail: (formData, opts = {}) =>
     uploadWithProgress('/api/uploads/thumbnail', formData, opts),
+  uploadLessonAttachment: (formData, opts = {}) =>
+    uploadWithProgress('/api/uploads/lesson-attachment', formData, opts),
 
   // Career Tracks (/api/tracks)
   listPublishedTracks: (opts = {}) => request('/api/tracks', opts),

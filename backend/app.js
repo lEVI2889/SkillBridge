@@ -166,9 +166,12 @@ app.use((err, req, res, next) => {
     return next(err);
   }
   if (err && err.code === 'LIMIT_FILE_SIZE') {
+    const maxSizeMb = Number(
+      ((Number(process.env.MAX_FILE_SIZE) || 5 * 1024 * 1024) / (1024 * 1024)).toFixed(2)
+    );
     return res.status(400).json({
       success: false,
-      message: 'File is too large. Maximum size is 5MB.',
+      message: `File is too large. Maximum size is ${maxSizeMb} MB.`,
     });
   }
   if (err && err.message === 'Only PDF and DOCX files are allowed!') {
